@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,12 +98,115 @@ private fun memberIssuedBagsForProduct(memberItems: List<JSONObject>, feedName: 
 }
 
 @Composable
+private fun AdvanceContinuityDialog(
+    memCode: String,
+    api: MobileApiClient,
+    onPrintPdf: (kind: String, title: String, params: Map<String, String>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var yearFlt by remember { mutableStateOf("all") }
+    var data by remember { mutableStateOf<JSONObject?>(null) }
+    var err by remember { mutableStateOf("") }
+
+    fun load(yr: String) {
+        scope.launch {
+            api.fetchAdvanceHistory(memCode, yr).onSuccess {
+                data = it; err = ""
+            }.onFailure { err = it.message ?: "Failed to load history" }
+        }
+    }
+    LaunchedEffect(memCode, yearFlt) { load(yearFlt) }
+
+    val d = data
+    val memObj = d?.optJSONObject("member") ?: JSONObject()
+    val histArr = d?.optJSONArray("history") ?: JSONArray()
+    val yearsArr = d?.optJSONArray("avail_years") ?: JSONArray()
+    val years = List(yearsArr.length()) { yearsArr.optString(it) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = {
+            Column {
+                Text("Continuity History (#${memObj.optString("mem_code", memCode)})", fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = AmpsNavy)
+                Text(memObj.optString("name", "Loading..."), fontSize = 12.sp, color = AmpsTeal, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        text = {
+            Column(modifier = Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (err.isNotBlank()) {
+                    Text(err, color = AmpsDanger, fontSize = 12.sp)
+                } else if (d == null) {
+                    Text("Loading Model 3 Continuity History...", color = AmpsMuted, fontSize = 12.sp)
+                } else {
+                    val curSt = d.optString("cur_status", "Settled")
+                    val stColor = when (curSt) { "Owes" -> AmpsDanger; "Credit" -> AmpsSuccess; else -> AmpsNavy }
+                    Card(colors = CardDefaults.cardColors(containerColor = AmpsSurfaceAlt), shape = RoundedCornerShape(10.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Latest Balance: ₹${"%.2f".format(Locale.US, d.optDouble("cur_bal"))} ($curSt)", fontWeight = FontWeight.Black, color = stColor, fontSize = 13.5.sp)
+                            Text("Adv Due: ₹${"%.2f".format(Locale.US, d.optDouble("unrecovered_due"))} • Period: ${d.optString("latest_month_lbl")}", fontSize = 11.sp, color = AmpsMuted)
+                            Text("Totals → Adv: ₹${"%.0f".format(Locale.US, d.optDouble("tot_adv_all"))} | Milk: ₹${"%.0f".format(Locale.US, d.optDouble("tot_milk_all"))} (${"%.1f".format(Locale.US, d.optDouble("tot_milk_ltr"))} L) | Ded: ₹${"%.0f".format(Locale.US, d.optDouble("tot_ded_all"))}", fontSize = 10.5.sp, color = AmpsInk, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    if (years.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilterChip(selected = yearFlt == "all", onClick = { yearFlt = "all" }, label = { Text("All", fontSize = 10.5.sp) })
+                            years.take(4).forEach { y ->
+                                FilterChip(selected = yearFlt == y, onClick = { yearFlt = y }, label = { Text(y, fontSize = 10.5.sp) })
+                            }
+                        }
+                    }
+
+                    if (histArr.length() == 0) {
+                        Text("No monthly continuity records found.", color = AmpsMuted, fontSize = 12.sp)
+                    } else {
+                        for (i in 0 until histArr.length()) {
+                            val h = histArr.getJSONObject(i)
+                            val hs = h.optString("status", "Settled")
+                            val hCol = when (hs) { "Owes" -> AmpsDanger; "Credit" -> AmpsSuccess; else -> AmpsInk }
+                            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(8.dp)) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(h.optString("month_label"), fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AmpsNavy)
+                                        Text("₹${"%.2f".format(Locale.US, h.optDouble("closing_abs"))} ($hs)", fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp, color = hCol)
+                                    }
+                                    Text("Op: ₹${"%.0f".format(Locale.US, h.optDouble("opening"))}  |  Adv: ₹${"%.0f".format(Locale.US, h.optDouble("adv_amt"))}  |  Milk: ₹${"%.0f".format(Locale.US, h.optDouble("milk_amt"))} (${"%.1f".format(Locale.US, h.optDouble("milk_ltr"))} L)  |  Ded: ₹${"%.0f".format(Locale.US, h.optDouble("deducted"))}", fontSize = 10.5.sp, color = AmpsMuted)
+                                    val tArr = h.optJSONArray("txns") ?: JSONArray()
+                                    if (tArr.length() > 0) {
+                                        for (ti in 0 until tArr.length()) {
+                                            val tx = tArr.getJSONObject(ti)
+                                            Text("  • ${tx.optString("txn_date")} ${tx.optString("voucher_no")} (${tx.optString("txn_type")}): ₹${"%.2f".format(Locale.US, tx.optDouble("amount"))}", fontSize = 10.sp, color = AmpsInk)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
+                onClick = {
+                    onPrintPdf("advance_history", "Adv_History_${memCode}", mapOf("mem_code" to memCode, "year" to yearFlt))
+                }
+            ) { Text("Save / Print A4 PDF", fontSize = 11.5.sp) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}
+
+@Composable
 fun NativeAdvancesScreen(
     vm: NativeProcurementViewModel,
     members: List<CachedMemberEntity>,
     societyName: String,
     printerWidth: String,
-    onPrintReceipt: (String, String, String) -> Unit
+    onPrintReceipt: (String, String, String) -> Unit,
+    onPrintPdf: (kind: String, title: String, params: Map<String, String>) -> Unit
 ) {
     val ctx = LocalContext.current
     val api = remember { MobileApiClient(ctx) }
@@ -114,8 +221,8 @@ fun NativeAdvancesScreen(
     var amount by remember { mutableStateOf("") }
     var remarks by remember { mutableStateOf("") }
     var txnType by remember { mutableStateOf("advance") }
-    var sendSms by remember { mutableStateOf(true) }
-    var printSlip by remember { mutableStateOf(true) }
+    var sendSms by remember { mutableStateOf(false) }
+    var printSlip by remember { mutableStateOf(false) }
 
     var filterSearch by remember { mutableStateOf("") }
     var filterType by remember { mutableStateOf("") }
@@ -128,6 +235,7 @@ fun NativeAdvancesScreen(
     var showPicker by remember { mutableStateOf(false) }
     var editItem by remember { mutableStateOf<JSONObject?>(null) }
     var confirmDelete by remember { mutableStateOf<JSONObject?>(null) }
+    var historyMemCode by remember { mutableStateOf<String?>(null) }
     var ruleConfirmMsg by remember { mutableStateOf<String?>(null) }
     var ruleConfirmTitle by remember { mutableStateOf("Confirm Override") }
 
@@ -160,6 +268,15 @@ fun NativeAdvancesScreen(
     }
     LaunchedEffect(filterType) { load() }
 
+    historyMemCode?.let { hc ->
+        AdvanceContinuityDialog(
+            memCode = hc,
+            api = api,
+            onPrintPdf = onPrintPdf,
+            onDismiss = { historyMemCode = null }
+        )
+    }
+
     fun executeSaveAdvance() {
         val amtVal = amount.toDoubleOrNull() ?: 0.0
         scope.launch {
@@ -191,9 +308,7 @@ fun NativeAdvancesScreen(
         if (m != null && txnType == "advance" && m.creditLimit > 0.0) {
             val projected = memberAdvBal + amtVal
             if (projected > m.creditLimit + 0.01) {
-                warnings.add(
-                    "Credit limit exceeded: Current ₹${"%.2f".format(Locale.US, memberAdvBal)} + New ₹${"%.2f".format(Locale.US, amtVal)} = ₹${"%.2f".format(Locale.US, projected)} > Limit ₹${"%.2f".format(Locale.US, m.creditLimit)}."
-                )
+                warnings.add("Credit limit exceeded: Current ₹${"%.2f".format(Locale.US, memberAdvBal)} + New ₹${"%.2f".format(Locale.US, amtVal)} = ₹${"%.2f".format(Locale.US, projected)} > Limit ₹${"%.2f".format(Locale.US, m.creditLimit)}.")
             }
         }
         if (warnings.isNotEmpty()) {
@@ -209,8 +324,7 @@ fun NativeAdvancesScreen(
             members = members,
             onPick = { m ->
                 memCode = m.memCode; matchedMember = m; filterSearch = m.memCode
-                loadMemberBalance(m.memCode)
-                showPicker = false; load(); amtFocus.requestFocus()
+                loadMemberBalance(m.memCode); showPicker = false; load(); amtFocus.requestFocus()
             },
             onDismiss = { showPicker = false }
         )
@@ -218,14 +332,11 @@ fun NativeAdvancesScreen(
 
     ruleConfirmMsg?.let { msg ->
         AlertDialog(
-            onDismissRequest = { ruleConfirmMsg = null },
-            containerColor = Color.White,
+            onDismissRequest = { ruleConfirmMsg = null }, containerColor = Color.White,
             title = { Text(ruleConfirmTitle, fontWeight = FontWeight.Bold, color = AmpsWarn) },
             text = { Text(msg, color = AmpsInk, fontSize = 13.sp) },
             confirmButton = {
-                Button(colors = ButtonDefaults.buttonColors(containerColor = AmpsWarn), onClick = {
-                    ruleConfirmMsg = null; executeSaveAdvance()
-                }) { Text("Proceed Override") }
+                Button(colors = ButtonDefaults.buttonColors(containerColor = AmpsWarn), onClick = { ruleConfirmMsg = null; executeSaveAdvance() }) { Text("Proceed Override") }
             },
             dismissButton = { TextButton(onClick = { ruleConfirmMsg = null }) { Text("Cancel") } }
         )
@@ -233,8 +344,7 @@ fun NativeAdvancesScreen(
 
     confirmDelete?.let { r ->
         AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            containerColor = Color.White,
+            onDismissRequest = { confirmDelete = null }, containerColor = Color.White,
             title = { Text("Delete Advance Voucher?", fontWeight = FontWeight.Bold, color = AmpsDanger) },
             text = { Text("Delete ${r.optString("voucher_no")} (#${r.optString("mem_code")} ₹${"%.2f".format(Locale.US, r.optDouble("amount"))})?", color = AmpsInk) },
             confirmButton = {
@@ -259,8 +369,7 @@ fun NativeAdvancesScreen(
         var eAmt by remember(row) { mutableStateOf("%.2f".format(Locale.US, row.optDouble("amount", 0.0))) }
         var eRem by remember(row) { mutableStateOf(row.optString("remarks", "")) }
         AlertDialog(
-            onDismissRequest = { editItem = null },
-            containerColor = Color.White,
+            onDismissRequest = { editItem = null }, containerColor = Color.White,
             title = { Text("Edit ${row.optString("voucher_no")}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AmpsNavy) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -275,13 +384,12 @@ fun NativeAdvancesScreen(
             confirmButton = {
                 Button(colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal), onClick = {
                     scope.launch {
-                        api.advanceAction("update", row.optLong("id", 0L), eType, eAmt.toDoubleOrNull() ?: 0.0, eRem)
-                            .onSuccess {
-                                val m = it.optString("message", "Updated")
-                                isErr = false; status = m; editItem = null
-                                vm.notifyBanner(m, isError = false, title = "Advance Updated", pushSystem = true)
-                                load(); matchedMember?.let { mm -> loadMemberBalance(mm.memCode) }
-                            }.onFailure { isErr = true; status = it.message ?: "Update failed" }
+                        api.advanceAction("update", row.optLong("id", 0L), eType, eAmt.toDoubleOrNull() ?: 0.0, eRem).onSuccess {
+                            val m = it.optString("message", "Updated")
+                            isErr = false; status = m; editItem = null
+                            vm.notifyBanner(m, isError = false, title = "Advance Updated", pushSystem = true)
+                            load(); matchedMember?.let { mm -> loadMemberBalance(mm.memCode) }
+                        }.onFailure { isErr = true; status = it.message ?: "Update failed" }
                     }
                 }) { Text("Update") }
             },
@@ -291,19 +399,32 @@ fun NativeAdvancesScreen(
 
     LazyColumn(modifier = Modifier.fillMaxSize().background(AmpsBg).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                LedgerKpi("GIVEN", "₹${"%.0f".format(Locale.US, totGiven)}", AmpsDanger, Modifier.weight(1f))
-                LedgerKpi("RECOVERED", "₹${"%.0f".format(Locale.US, totRec)}", AmpsSuccess, Modifier.weight(1f))
-                LedgerKpi("NET DUE", "₹${"%.0f".format(Locale.US, balance)}", AmpsNavy, Modifier.weight(1f))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                    LedgerKpi("VOUCHERS", "${items.size}", AmpsNavy, Modifier.weight(0.85f))
+                    LedgerKpi("GIVEN", "₹${"%.0f".format(Locale.US, totGiven)}", AmpsDanger, Modifier.weight(1.05f))
+                    LedgerKpi("RECOVERED", "₹${"%.0f".format(Locale.US, totRec)}", AmpsSuccess, Modifier.weight(1.05f))
+                    LedgerKpi("NET DUE", "₹${"%.0f".format(Locale.US, balance)}", AmpsTeal, Modifier.weight(1.05f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { onPrintPdf("advances", "Advances_Ledger", mapOf("mem_code" to filterSearch, "txn_type" to filterType)) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("📄 Save / Print A4 PDF", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmpsNavy) }
+                    if (memCode.isNotBlank() || filterSearch.isNotBlank()) {
+                        Button(
+                            onClick = { historyMemCode = memCode.ifBlank { filterSearch } },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5)),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("📒 Continuity History", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                    }
+                }
             }
         }
         item {
             if (!ui.auth.canAddRecord) {
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)), shape = RoundedCornerShape(12.dp)) {
-                    Text(
-                        "Read-only mode: Your role (${ui.auth.role.ifBlank { "user" }}) does not have Add permission for Advances.",
-                        color = Color(0xFF92400E), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp)
-                    )
+                    Text("Read-only mode: Your role (${ui.auth.role.ifBlank { "user" }}) does not have Add permission for Advances.", color = Color(0xFF92400E), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp))
                 }
             } else {
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
@@ -314,63 +435,24 @@ fun NativeAdvancesScreen(
                             FilterChip(selected = txnType == "recovery", onClick = { txnType = "recovery" }, label = { Text("Recovery") })
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = memCode,
-                                onValueChange = { memCode = it; resolveMember(it) },
-                                label = { Text("Code") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                keyboardActions = KeyboardActions(onNext = { filterSearch = memCode; load(); amtFocus.requestFocus() }),
-                                modifier = Modifier.weight(0.32f)
-                            )
+                            OutlinedTextField(value = memCode, onValueChange = { memCode = it; resolveMember(it) }, label = { Text("Code") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { filterSearch = memCode; load(); amtFocus.requestFocus() }), modifier = Modifier.weight(0.32f))
                             OutlinedTextField(value = matchedMember?.name ?: "Select →", onValueChange = {}, readOnly = true, label = { Text("Producer") }, singleLine = true, modifier = Modifier.weight(0.46f))
                             OutlinedButton(onClick = { showPicker = true }, modifier = Modifier.weight(0.22f).height(52.dp)) { Text("Pick", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                         }
                         matchedMember?.let { mm ->
                             val isInact = mm.status.isNotBlank() && !mm.status.equals("Active", ignoreCase = true)
                             val limitTxt = if (mm.creditLimit > 0.0) " • Limit: ₹${"%.0f".format(Locale.US, mm.creditLimit)}" else ""
-                            Card(
-                                colors = CardDefaults.cardColors(
-                                    containerColor = if (isInact) Color(0xFFFEE2E2) else Color(0xFFE0F2FE)
-                                ),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    text = "${if (isInact) "INACTIVE • " else ""}Current Adv Due: ₹${"%.2f".format(Locale.US, memberAdvBal)}$limitTxt",
-                                    color = if (isInact) Color(0xFF991B1B) else AmpsNavy,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                                )
+                            Card(colors = CardDefaults.cardColors(containerColor = if (isInact) Color(0xFFFEE2E2) else Color(0xFFE0F2FE)), shape = RoundedCornerShape(8.dp)) {
+                                Text("${if (isInact) "INACTIVE • " else ""}Current Adv Due: ₹${"%.2f".format(Locale.US, memberAdvBal)}$limitTxt", color = if (isInact) Color(0xFF991B1B) else AmpsNavy, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                             }
                         }
-                        OutlinedTextField(
-                            value = amount,
-                            onValueChange = { amount = it },
-                            label = { Text("Amount (₹)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                            keyboardActions = KeyboardActions(onNext = { remFocus.requestFocus() }),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().focusRequester(amtFocus)
-                        )
-                        OutlinedTextField(
-                            value = remarks,
-                            onValueChange = { remarks = it },
-                            label = { Text("Remarks") },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { attemptSaveAdvance() }),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().focusRequester(remFocus)
-                        )
+                        OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("Amount (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { remFocus.requestFocus() }), singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(amtFocus))
+                        OutlinedTextField(value = remarks, onValueChange = { remarks = it }, label = { Text("Remarks") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { attemptSaveAdvance() }), singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(remFocus))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = printSlip, onCheckedChange = { printSlip = it }); Text("Print", fontSize = 12.sp) }
                             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = sendSms, onCheckedChange = { sendSms = it }); Text("SMS/WA", fontSize = 12.sp) }
                         }
-                        Button(
-                            onClick = { attemptSaveAdvance() },
-                            colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
-                            modifier = Modifier.fillMaxWidth().height(46.dp)
-                        ) { Text("Save Advance", fontWeight = FontWeight.Bold) }
+                        Button(onClick = { attemptSaveAdvance() }, colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal), modifier = Modifier.fillMaxWidth().height(46.dp)) { Text("Save Advance", fontWeight = FontWeight.Bold) }
                         if (status.isNotBlank()) Text(status, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isErr) AmpsDanger else AmpsSuccess)
                     }
                 }
@@ -395,23 +477,25 @@ fun NativeAdvancesScreen(
         items(items) { r ->
             val id = r.optLong("id", 0L)
             val vno = r.optString("voucher_no")
+            val mcRow = r.optString("mem_code")
             val amtV = r.optDouble("amount", 0.0)
             val tt = r.optString("txn_type", "advance")
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
                 Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("#${r.optString("mem_code")}  ${r.optString("member_name")}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AmpsInk, modifier = Modifier.weight(1f))
+                        Text("#$mcRow  ${r.optString("member_name")}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AmpsInk, modifier = Modifier.weight(1f))
                         Text("₹${"%.2f".format(Locale.US, amtV)}", fontWeight = FontWeight.Black, color = if (tt == "recovery") AmpsSuccess else AmpsDanger)
                     }
                     Text("${r.optString("txn_date")} • ${tt.uppercase(Locale.US)} • $vno", fontSize = 11.sp, color = AmpsMuted)
                     if (r.optString("remarks").isNotBlank()) Text(r.optString("remarks"), fontSize = 11.sp, color = AmpsNavy)
                     HorizontalDivider(color = Color(0xFFE2E8F0))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (ui.auth.canEditRecord) TextButton(onClick = { editItem = r }) { Text("Edit", fontSize = 11.5.sp, color = AmpsNavy) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { historyMemCode = mcRow }) { Text("History", fontSize = 11.sp, color = Color(0xFF4F46E5)) }
+                        if (ui.auth.canEditRecord) TextButton(onClick = { editItem = r }) { Text("Edit", fontSize = 11.sp, color = AmpsNavy) }
                         TextButton(onClick = {
-                            val slip = "${societyName.uppercase(Locale.US)}\n--------------------------------\nVOUCHER: $vno\nDATE: ${r.optString("txn_date")}\nCODE: #${r.optString("mem_code")} ${r.optString("member_name")}\nTYPE: ${tt.uppercase(Locale.US)}\nAMOUNT: Rs.${"%.2f".format(Locale.US, amtV)}\n--------------------------------"
+                            val slip = "${societyName.uppercase(Locale.US)}\n--------------------------------\nVOUCHER: $vno\nDATE: ${r.optString("txn_date")}\nCODE: #$mcRow ${r.optString("member_name")}\nTYPE: ${tt.uppercase(Locale.US)}\nAMOUNT: Rs.${"%.2f".format(Locale.US, amtV)}\n--------------------------------"
                             onPrintReceipt(printerWidth, "Advance $vno", slip)
-                        }) { Text("Print", fontSize = 11.5.sp, color = AmpsTeal) }
+                        }) { Text("Print", fontSize = 11.sp, color = AmpsTeal) }
                         TextButton(onClick = {
                             scope.launch {
                                 api.advanceAction("sms", id).onSuccess {
@@ -420,8 +504,8 @@ fun NativeAdvancesScreen(
                                     vm.notifyBanner(m, isError = false, title = "Advance SMS/WA", pushSystem = true)
                                 }.onFailure { isErr = true; status = it.message ?: "SMS failed" }
                             }
-                        }) { Text("SMS/WA", fontSize = 11.5.sp, color = Color(0xFF2563EB)) }
-                        if (ui.auth.canDeleteRecord) TextButton(onClick = { confirmDelete = r }) { Text("Delete", fontSize = 11.5.sp, color = AmpsDanger) }
+                        }) { Text("SMS", fontSize = 11.sp, color = Color(0xFF2563EB)) }
+                        if (ui.auth.canDeleteRecord) TextButton(onClick = { confirmDelete = r }) { Text("Del", fontSize = 11.sp, color = AmpsDanger) }
                     }
                 }
             }
@@ -436,7 +520,8 @@ fun NativeCattleFeedScreen(
     members: List<CachedMemberEntity>,
     societyName: String,
     printerWidth: String,
-    onPrintReceipt: (String, String, String) -> Unit
+    onPrintReceipt: (String, String, String) -> Unit,
+    onPrintPdf: (kind: String, title: String, params: Map<String, String>) -> Unit
 ) {
     val ctx = LocalContext.current
     val api = remember { MobileApiClient(ctx) }
@@ -455,18 +540,25 @@ fun NativeCattleFeedScreen(
     var selectedProduct by remember { mutableStateOf<JSONObject?>(null) }
     var prodMenuOpen by remember { mutableStateOf(false) }
     var feedName by remember { mutableStateOf("") }
+    var txnMode by remember { mutableStateOf("paid") } // paid | free | payment
     var bags by remember { mutableStateOf("1") }
     var rate by remember { mutableStateOf("0") }
-    var isFree by remember { mutableStateOf(false) }
+    var payAmt by remember { mutableStateOf("") }
     var remarks by remember { mutableStateOf("") }
-    var sendSms by remember { mutableStateOf(true) }
-    var printSlip by remember { mutableStateOf(true) }
+    var sendSms by remember { mutableStateOf(false) }
+    var printSlip by remember { mutableStateOf(false) }
 
     var filterSearch by remember { mutableStateOf("") }
-    var scopeFilter by remember { mutableStateOf("all") }
+    var scopeFilter by remember { mutableStateOf("all") } // all | paid | free | payment
     var paidBags by remember { mutableDoubleStateOf(0.0) }
     var freeBags by remember { mutableDoubleStateOf(0.0) }
+    var paidRows by remember { mutableIntStateOf(0) }
+    var freeRows by remember { mutableIntStateOf(0) }
+    var paymentRows by remember { mutableIntStateOf(0) }
+    var totalRows by remember { mutableIntStateOf(0) }
     var totalSales by remember { mutableDoubleStateOf(0.0) }
+    var totalRec by remember { mutableDoubleStateOf(0.0) }
+    var netBal by remember { mutableDoubleStateOf(0.0) }
     var status by remember { mutableStateOf("") }
     var isErr by remember { mutableStateOf(false) }
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -476,12 +568,11 @@ fun NativeCattleFeedScreen(
     var ruleConfirmMsg by remember { mutableStateOf<String?>(null) }
     var ruleConfirmTitle by remember { mutableStateOf("Confirm Override") }
 
+    val isFree = (txnMode == "free")
+    val isPayment = (txnMode == "payment")
+
     fun loadMemberFeedState(code: String) {
-        if (code.trim().isEmpty()) {
-            memberFeedBal = 0.0
-            memberFeedItems = emptyList()
-            return
-        }
+        if (code.trim().isEmpty()) { memberFeedBal = 0.0; memberFeedItems = emptyList(); return }
         scope.launch {
             api.fetchCattleFeed(memCode = code.trim(), scope = "all").onSuccess { root ->
                 memberFeedBal = root.optDouble("balance", 0.0)
@@ -500,8 +591,9 @@ fun NativeCattleFeedScreen(
     fun applyProduct(p: JSONObject) {
         selectedProduct = p
         feedName = p.optString("product_name", "")
-        isFree = p.optInt("is_free", 0) == 1
-        rate = if (isFree) "0" else "%.2f".format(Locale.US, p.optDouble("rate_per_bag", 0.0))
+        val pf = p.optInt("is_free", 0) == 1
+        txnMode = if (pf) "free" else "paid"
+        rate = if (pf) "0" else "%.2f".format(Locale.US, p.optDouble("rate_per_bag", 0.0))
     }
 
     fun load() {
@@ -509,7 +601,13 @@ fun NativeCattleFeedScreen(
             api.fetchCattleFeed(memCode = filterSearch, scope = scopeFilter).onSuccess { root ->
                 paidBags = root.optDouble("paid_bags", 0.0)
                 freeBags = root.optDouble("free_bags", 0.0)
+                paidRows = root.optInt("paid_rows", 0)
+                freeRows = root.optInt("free_rows", 0)
+                paymentRows = root.optInt("payment_rows", 0)
+                totalRows = root.optInt("total_rows", 0)
                 totalSales = root.optDouble("total_sales", 0.0)
+                totalRec = root.optDouble("total_recovered", 0.0)
+                netBal = root.optDouble("balance", 0.0)
                 val pArr = root.optJSONArray("products") ?: JSONArray()
                 val pList = List(pArr.length()) { pArr.getJSONObject(it) }
                 products = pList
@@ -529,102 +627,71 @@ fun NativeCattleFeedScreen(
     val reqBags = bags.toDoubleOrNull() ?: 0.0
 
     fun executeSaveFeed() {
-        val bVal = bags.toDoubleOrNull() ?: 1.0
-        val rVal = if (isFree) 0.0 else (rate.toDoubleOrNull() ?: 0.0)
-        val totAmt = bVal * rVal
+        val tType = if (isPayment) "payment" else "supply"
+        val bVal = if (isPayment) 0.0 else (bags.toDoubleOrNull() ?: 1.0)
+        val rVal = if (isFree || isPayment) 0.0 else (rate.toDoubleOrNull() ?: 0.0)
+        val totAmt = if (isPayment) (payAmt.toDoubleOrNull() ?: 0.0) else (bVal * rVal)
+        val fNm = if (isPayment) "Feed Payment" else feedName
         scope.launch {
-            api.postCattleFeedWithSms(memCode, "supply", feedName, bVal, rVal, totAmt, isFree, remarks, sendSms).onSuccess { j ->
+            api.postCattleFeedWithSms(memCode, tType, fNm, bVal, rVal, totAmt, isFree, remarks, sendSms).onSuccess { j ->
                 val m = j.optString("message", "Saved")
                 isErr = false; status = m
-                vm.notifyBanner(m, isError = false, title = "Cattle Feed Issued", pushSystem = true)
+                vm.notifyBanner(m, isError = false, title = "Cattle Feed Saved", pushSystem = true)
                 if (printSlip) {
-                    val slip = "${societyName.uppercase(Locale.US)}\n--------------------------------\nFEED VOUCHER: ${j.optString("voucher_no")}\nPRODUCER: #${j.optString("mem_code")} ${j.optString("member_name")}\nITEM: $feedName\nBAGS: $bVal  AMT: ${if (isFree) "FREE" else "Rs.${"%.2f".format(Locale.US, totAmt)}"}\n--------------------------------"
+                    val slip = "${societyName.uppercase(Locale.US)}\n--------------------------------\nFEED VOUCHER: ${j.optString("voucher_no")}\nPRODUCER: #${j.optString("mem_code")} ${j.optString("member_name")}\nITEM: $fNm\n${if (isPayment) "PAYMENT" else "BAGS: $bVal"}  AMT: ${if (isFree) "FREE" else "Rs.${"%.2f".format(Locale.US, totAmt)}"}\n--------------------------------"
                     onPrintReceipt(printerWidth, "Feed ${j.optString("voucher_no")}", slip)
                 }
-                remarks = ""
-                load()
-                matchedMember?.let { mm -> loadMemberFeedState(mm.memCode) }
+                remarks = ""; payAmt = ""
+                load(); matchedMember?.let { mm -> loadMemberFeedState(mm.memCode) }
             }.onFailure { isErr = true; status = it.message ?: "Save failed" }
         }
     }
 
     fun attemptSaveFeed() {
-        val bVal = bags.toDoubleOrNull() ?: 0.0
-        if (memCode.trim().isEmpty() || feedName.trim().isEmpty() || bVal <= 0.0) {
-            isErr = true; status = "Select Member Code, Feed Product, and Bags (> 0)."
-            return
+        if (memCode.trim().isEmpty()) { isErr = true; status = "Select Member Code first."; return }
+        if (isPayment) {
+            if ((payAmt.toDoubleOrNull() ?: 0.0) <= 0.0) { isErr = true; status = "Enter payment amount (> 0)."; return }
+            executeSaveFeed(); return
         }
+        val bVal = bags.toDoubleOrNull() ?: 0.0
+        if (feedName.trim().isEmpty() || bVal <= 0.0) { isErr = true; status = "Select Feed Product and Bags (> 0)."; return }
         val prod = selectedProduct
         if (prod != null && isFree) {
             if (!isMemberEligibleForFreeFeed(prod, memCode)) {
-                isErr = true
-                status = "Blocked: #$memCode is NOT eligible for free product '$feedName'."
-                return
+                isErr = true; status = "Blocked: #$memCode is NOT eligible for free product '$feedName'."; return
             }
             if (selMaxQty > 0.0 && (selIssued + bVal) > selMaxQty + 0.001) {
-                isErr = true
-                status = "Limit exceeded: '$feedName' allows max ${"%.0f".format(Locale.US, selMaxQty)} (already issued ${"%.1f".format(Locale.US, selIssued)})."
-                return
+                isErr = true; status = "Limit exceeded: '$feedName' allows max ${"%.0f".format(Locale.US, selMaxQty)} (issued ${"%.1f".format(Locale.US, selIssued)})."; return
             }
         }
         val m = matchedMember
         val warnings = mutableListOf<String>()
-        if (m != null && m.status.isNotBlank() && !m.status.equals("Active", ignoreCase = true)) {
-            warnings.add("Producer #${m.memCode} (${m.name}) is marked '${m.status}'.")
-        }
-        if (prod != null && bVal > selStock + 0.001) {
-            warnings.add("Low stock: Requested ${"%.1f".format(Locale.US, bVal)} bag(s), but available stock is ${"%.1f".format(Locale.US, selStock)}.")
-        }
+        if (m != null && m.status.isNotBlank() && !m.status.equals("Active", ignoreCase = true)) warnings.add("Producer #${m.memCode} (${m.name}) is marked '${m.status}'.")
+        if (prod != null && bVal > selStock + 0.001) warnings.add("Low stock: Requested ${"%.1f".format(Locale.US, bVal)}, available ${"%.1f".format(Locale.US, selStock)}.")
         if (m != null && !isFree && m.creditLimit > 0.0) {
-            val totAmt = bVal * (rate.toDoubleOrNull() ?: 0.0)
-            val projected = memberFeedBal + totAmt
-            if (projected > m.creditLimit + 0.01) {
-                warnings.add(
-                    "Credit limit exceeded: Feed Due ₹${"%.2f".format(Locale.US, memberFeedBal)} + New ₹${"%.2f".format(Locale.US, totAmt)} = ₹${"%.2f".format(Locale.US, projected)} > Limit ₹${"%.2f".format(Locale.US, m.creditLimit)}."
-                )
-            }
+            val projected = memberFeedBal + bVal * (rate.toDoubleOrNull() ?: 0.0)
+            if (projected > m.creditLimit + 0.01) warnings.add("Credit limit exceeded: Projected ₹${"%.2f".format(Locale.US, projected)} > Limit ₹${"%.2f".format(Locale.US, m.creditLimit)}.")
         }
-        if (warnings.isNotEmpty()) {
-            ruleConfirmTitle = "Check Before Issuing"
-            ruleConfirmMsg = warnings.joinToString("\n\n") + "\n\nProceed anyway?"
-            return
-        }
+        if (warnings.isNotEmpty()) { ruleConfirmTitle = "Check Before Issuing"; ruleConfirmMsg = warnings.joinToString("\n\n") + "\n\nProceed anyway?"; return }
         executeSaveFeed()
     }
 
     if (showPicker) {
-        ProducerPickerDialog(
-            members = members,
-            onPick = { m ->
-                memCode = m.memCode; matchedMember = m
-                loadMemberFeedState(m.memCode)
-                showPicker = false; bagsFocus.requestFocus()
-            },
-            onDismiss = { showPicker = false }
-        )
+        ProducerPickerDialog(members = members, onPick = { m -> memCode = m.memCode; matchedMember = m; loadMemberFeedState(m.memCode); showPicker = false; bagsFocus.requestFocus() }, onDismiss = { showPicker = false })
     }
 
     ruleConfirmMsg?.let { msg ->
-        AlertDialog(
-            onDismissRequest = { ruleConfirmMsg = null },
-            containerColor = Color.White,
+        AlertDialog(onDismissRequest = { ruleConfirmMsg = null }, containerColor = Color.White,
             title = { Text(ruleConfirmTitle, fontWeight = FontWeight.Bold, color = AmpsWarn) },
             text = { Text(msg, color = AmpsInk, fontSize = 13.sp) },
-            confirmButton = {
-                Button(colors = ButtonDefaults.buttonColors(containerColor = AmpsWarn), onClick = {
-                    ruleConfirmMsg = null; executeSaveFeed()
-                }) { Text("Proceed Anyway") }
-            },
-            dismissButton = { TextButton(onClick = { ruleConfirmMsg = null }) { Text("Cancel") } }
-        )
+            confirmButton = { Button(colors = ButtonDefaults.buttonColors(containerColor = AmpsWarn), onClick = { ruleConfirmMsg = null; executeSaveFeed() }) { Text("Proceed Anyway") } },
+            dismissButton = { TextButton(onClick = { ruleConfirmMsg = null }) { Text("Cancel") } })
     }
 
     confirmDelete?.let { r ->
-        AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            containerColor = Color.White,
+        AlertDialog(onDismissRequest = { confirmDelete = null }, containerColor = Color.White,
             title = { Text("Delete Feed Record?", fontWeight = FontWeight.Bold, color = AmpsDanger) },
-            text = { Text("Delete ${r.optString("voucher_no")} (${r.optString("feed_name")} x${r.optDouble("bags")})? Stock will be restored automatically.", color = AmpsInk) },
+            text = { Text("Delete ${r.optString("voucher_no")} (${r.optString("feed_name")} x${r.optDouble("bags")})? Stock will be restored.", color = AmpsInk) },
             confirmButton = {
                 Button(colors = ButtonDefaults.buttonColors(containerColor = AmpsDanger), onClick = {
                     val id = r.optLong("id", 0L); confirmDelete = null
@@ -638,8 +705,7 @@ fun NativeCattleFeedScreen(
                     }
                 }) { Text("Delete") }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } }
-        )
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } })
     }
 
     editItem?.let { row ->
@@ -647,9 +713,7 @@ fun NativeCattleFeedScreen(
         var eRate by remember(row) { mutableStateOf("%.2f".format(Locale.US, row.optDouble("rate_per_bag", 0.0))) }
         var eFree by remember(row) { mutableStateOf(row.optInt("is_free", 0) == 1) }
         var eRem by remember(row) { mutableStateOf(row.optString("remarks", "")) }
-        AlertDialog(
-            onDismissRequest = { editItem = null },
-            containerColor = Color.White,
+        AlertDialog(onDismissRequest = { editItem = null }, containerColor = Color.White,
             title = { Text("Edit ${row.optString("voucher_no")}", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AmpsNavy) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -667,148 +731,110 @@ fun NativeCattleFeedScreen(
             confirmButton = {
                 Button(colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal), onClick = {
                     scope.launch {
-                        api.cattleFeedAction("update", row.optLong("id", 0L), eBags.toDoubleOrNull() ?: 1.0, eRate.toDoubleOrNull() ?: 0.0, eFree, eRem)
-                            .onSuccess {
-                                val m = it.optString("message", "Updated")
-                                isErr = false; status = m; editItem = null
-                                vm.notifyBanner(m, isError = false, title = "Feed Updated", pushSystem = true)
-                                load(); matchedMember?.let { mm -> loadMemberFeedState(mm.memCode) }
-                            }.onFailure { isErr = true; status = it.message ?: "Update failed" }
+                        api.cattleFeedAction("update", row.optLong("id", 0L), eBags.toDoubleOrNull() ?: 1.0, eRate.toDoubleOrNull() ?: 0.0, eFree, eRem).onSuccess {
+                            val m = it.optString("message", "Updated")
+                            isErr = false; status = m; editItem = null
+                            vm.notifyBanner(m, isError = false, title = "Feed Updated", pushSystem = true)
+                            load(); matchedMember?.let { mm -> loadMemberFeedState(mm.memCode) }
+                        }.onFailure { isErr = true; status = it.message ?: "Update failed" }
                     }
                 }) { Text("Update") }
             },
-            dismissButton = { TextButton(onClick = { editItem = null }) { Text("Cancel") } }
-        )
+            dismissButton = { TextButton(onClick = { editItem = null }) { Text("Cancel") } })
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize().background(AmpsBg).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                LedgerKpi("PAID BAGS", "%.0f".format(Locale.US, paidBags), AmpsNavy, Modifier.weight(1f))
-                LedgerKpi("FREE BAGS", "%.0f".format(Locale.US, freeBags), AmpsTeal, Modifier.weight(1f))
-                LedgerKpi("SALES", "₹${"%.0f".format(Locale.US, totalSales)}", AmpsSuccess, Modifier.weight(1f))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                    LedgerKpi("PAID ($paidRows rows)", "${"%.0f".format(Locale.US, paidBags)} bags", AmpsNavy, Modifier.weight(1f))
+                    LedgerKpi("FREE ($freeRows rows)", "${"%.0f".format(Locale.US, freeBags)} bags", AmpsTeal, Modifier.weight(1f))
+                    LedgerKpi("PAY ($paymentRows rows)", "₹${"%.0f".format(Locale.US, totalRec)}", AmpsSuccess, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                    LedgerKpi("TOTAL SALES", "₹${"%.0f".format(Locale.US, totalSales)}", Color(0xFF0369A1), Modifier.weight(1f))
+                    LedgerKpi("NET BALANCE", "₹${"%.0f".format(Locale.US, netBal)}", if (netBal > 0) AmpsDanger else AmpsSuccess, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { onPrintPdf("cattle_feed", "Cattle_Feed_All", mapOf("scope" to "all", "mem_code" to filterSearch)) }, modifier = Modifier.weight(1f)) { Text("📄 PDF All", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = AmpsNavy) }
+                    OutlinedButton(onClick = { onPrintPdf("cattle_feed", "Cattle_Feed_Paid", mapOf("scope" to "paid", "mem_code" to filterSearch)) }, modifier = Modifier.weight(1f)) { Text("📄 PDF Paid", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = AmpsTeal) }
+                    OutlinedButton(onClick = { onPrintPdf("cattle_feed", "Cattle_Feed_Free", mapOf("scope" to "free", "mem_code" to filterSearch)) }, modifier = Modifier.weight(1f)) { Text("📄 PDF Free", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF7C3AED)) }
+                }
             }
         }
         item {
             if (!ui.auth.canAddRecord) {
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)), shape = RoundedCornerShape(12.dp)) {
-                    Text(
-                        "Read-only mode: Your role (${ui.auth.role.ifBlank { "user" }}) does not have Add permission for Cattle Feed.",
-                        color = Color(0xFF92400E), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp)
-                    )
+                    Text("Read-only mode: Your role (${ui.auth.role.ifBlank { "user" }}) does not have Add permission for Cattle Feed.", color = Color(0xFF92400E), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp))
                 }
             } else {
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Issue Cattle Feed (${products.size} products)", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 15.sp)
+                        Text("Cattle Feed Issue / Payment (${products.size} products)", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 15.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = txnMode == "paid", onClick = { txnMode = "paid"; selectedProduct?.let { if (it.optInt("is_free") == 0) rate = "%.2f".format(Locale.US, it.optDouble("rate_per_bag")) } }, label = { Text("Paid", fontSize = 11.5.sp) })
+                            FilterChip(selected = txnMode == "free", onClick = { txnMode = "free"; rate = "0" }, label = { Text("Free Scheme", fontSize = 11.5.sp) })
+                            FilterChip(selected = txnMode == "payment", onClick = { txnMode = "payment" }, label = { Text("Payment", fontSize = 11.5.sp) })
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = memCode,
-                                onValueChange = { memCode = it; resolveMember(it) },
-                                label = { Text("Code") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                                keyboardActions = KeyboardActions(onNext = { bagsFocus.requestFocus() }),
-                                modifier = Modifier.weight(0.32f)
-                            )
+                            OutlinedTextField(value = memCode, onValueChange = { memCode = it; resolveMember(it) }, label = { Text("Code") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { bagsFocus.requestFocus() }), modifier = Modifier.weight(0.32f))
                             OutlinedTextField(value = matchedMember?.name ?: "Select →", onValueChange = {}, readOnly = true, label = { Text("Producer") }, singleLine = true, modifier = Modifier.weight(0.46f))
                             OutlinedButton(onClick = { showPicker = true }, modifier = Modifier.weight(0.22f).height(52.dp)) { Text("Pick", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                         }
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(onClick = { prodMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                                val stockTxt = selectedProduct?.let { " (Stk: ${"%.0f".format(Locale.US, it.optDouble("stock_bags", 0.0))})" } ?: ""
-                                Text((feedName.ifBlank { "Select Cattle Feed Product" }) + stockTxt, maxLines = 1, overflow = TextOverflow.Ellipsis, color = AmpsInk, modifier = Modifier.weight(1f))
-                                Text("▼", color = AmpsNavy)
-                            }
-                            DropdownMenu(expanded = prodMenuOpen, onDismissRequest = { prodMenuOpen = false }, modifier = Modifier.background(Color.White)) {
-                                products.forEach { p ->
-                                    val pName = p.optString("product_name", "")
-                                    val pFree = p.optInt("is_free", 0) == 1
-                                    val pRate = p.optDouble("rate_per_bag", 0.0)
-                                    val pStk = p.optDouble("stock_bags", 0.0)
-                                    val pElig = if (memCode.isNotBlank()) isMemberEligibleForFreeFeed(p, memCode) else true
-                                    val tag = when {
-                                        pFree && !pElig -> " • ✗ Not Eligible"
-                                        pFree && p.optInt("eligible_only", 0) == 1 -> " • ✓ Eligible"
-                                        else -> ""
+                        if (!isPayment) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(onClick = { prodMenuOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                                    val stockTxt = selectedProduct?.let { " (Stk: ${"%.0f".format(Locale.US, it.optDouble("stock_bags", 0.0))})" } ?: ""
+                                    Text((feedName.ifBlank { "Select Cattle Feed Product" }) + stockTxt, maxLines = 1, overflow = TextOverflow.Ellipsis, color = AmpsInk, modifier = Modifier.weight(1f))
+                                    Text("▼", color = AmpsNavy)
+                                }
+                                DropdownMenu(expanded = prodMenuOpen, onDismissRequest = { prodMenuOpen = false }, modifier = Modifier.background(Color.White)) {
+                                    products.forEach { p ->
+                                        val pName = p.optString("product_name", "")
+                                        val pFree = p.optInt("is_free", 0) == 1
+                                        val pRate = p.optDouble("rate_per_bag", 0.0)
+                                        val pStk = p.optDouble("stock_bags", 0.0)
+                                        val pElig = if (memCode.isNotBlank()) isMemberEligibleForFreeFeed(p, memCode) else true
+                                        val tag = when { pFree && !pElig -> " • ✗ Not Eligible"; pFree && p.optInt("eligible_only", 0) == 1 -> " • ✓ Eligible"; else -> "" }
+                                        DropdownMenuItem(text = { Text("$pName • ${if (pFree) "FREE" else "₹${"%.0f".format(Locale.US, pRate)}"} • Stk:${"%.0f".format(Locale.US, pStk)}$tag", color = if (pFree && !pElig) AmpsDanger else AmpsInk, fontSize = 12.sp) }, onClick = { applyProduct(p); prodMenuOpen = false })
                                     }
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                "$pName • ${if (pFree) "FREE" else "₹${"%.0f".format(Locale.US, pRate)}"} • Stk:${"%.0f".format(Locale.US, pStk)}$tag",
-                                                color = if (pFree && !pElig) AmpsDanger else AmpsInk,
-                                                fontSize = 12.sp
-                                            )
-                                        },
-                                        onClick = { applyProduct(p); prodMenuOpen = false }
-                                    )
                                 }
                             }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(value = bags, onValueChange = { bags = it }, label = { Text("Bags") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { rateFocus.requestFocus() }), singleLine = true, modifier = Modifier.weight(1f).focusRequester(bagsFocus))
+                                OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Rate/Bag") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { remFocus.requestFocus() }), singleLine = true, modifier = Modifier.weight(1f).focusRequester(rateFocus))
+                            }
+                        } else {
+                            OutlinedTextField(value = payAmt, onValueChange = { payAmt = it }, label = { Text("Payment Received (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next), singleLine = true, modifier = Modifier.fillMaxWidth())
                         }
-
-                        // Live Eligibility, Quota, Stock & Inactive Rules Strip
                         val ruleMsgs = mutableListOf<String>()
                         var ruleIsDanger = false
                         matchedMember?.let { mm ->
-                            if (mm.status.isNotBlank() && !mm.status.equals("Active", ignoreCase = true)) {
-                                ruleMsgs.add("INACTIVE (${mm.status})")
-                                ruleIsDanger = true
-                            }
-                            if (mm.creditLimit > 0.0 && !isFree) {
-                                ruleMsgs.add("Feed Due: ₹${"%.0f".format(Locale.US, memberFeedBal)} / Limit: ₹${"%.0f".format(Locale.US, mm.creditLimit)}")
-                            }
+                            if (mm.status.isNotBlank() && !mm.status.equals("Active", ignoreCase = true)) { ruleMsgs.add("INACTIVE (${mm.status})"); ruleIsDanger = true }
+                            if (mm.creditLimit > 0.0 && !isFree) ruleMsgs.add("Feed Due: ₹${"%.0f".format(Locale.US, memberFeedBal)} / Limit: ₹${"%.0f".format(Locale.US, mm.creditLimit)}")
                         }
-                        if (selectedProduct != null) {
-                            if (isFree && memCode.isNotBlank() && !selEligible) {
-                                ruleMsgs.add("✗ NOT ELIGIBLE for this Free Scheme")
-                                ruleIsDanger = true
-                            } else if (isFree && selectedProduct!!.optInt("eligible_only", 0) == 1 && memCode.isNotBlank()) {
-                                ruleMsgs.add("✓ Eligible")
-                            }
+                        if (!isPayment && selectedProduct != null) {
+                            if (isFree && memCode.isNotBlank() && !selEligible) { ruleMsgs.add("✗ NOT ELIGIBLE"); ruleIsDanger = true }
                             if (isFree && selMaxQty > 0.0 && memCode.isNotBlank()) {
                                 ruleMsgs.add("Issued: ${"%.1f".format(Locale.US, selIssued)} / Max: ${"%.0f".format(Locale.US, selMaxQty)}")
                                 if (selIssued + reqBags > selMaxQty + 0.001) ruleIsDanger = true
                             }
-                            if (reqBags > selStock + 0.001) {
-                                ruleMsgs.add("Low Stock (${"%.0f".format(Locale.US, selStock)} left)")
-                                ruleIsDanger = true
-                            }
+                            if (reqBags > selStock + 0.001) { ruleMsgs.add("Low Stock (${"%.0f".format(Locale.US, selStock)} left)"); ruleIsDanger = true }
                         }
                         if (ruleMsgs.isNotEmpty()) {
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = if (ruleIsDanger) Color(0xFFFEE2E2) else Color(0xFFDCFCE7)),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(
-                                    ruleMsgs.joinToString("  •  "),
-                                    color = if (ruleIsDanger) Color(0xFF991B1B) else Color(0xFF166534),
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
-                                )
+                            Card(colors = CardDefaults.cardColors(containerColor = if (ruleIsDanger) Color(0xFFFEE2E2) else Color(0xFFDCFCE7)), shape = RoundedCornerShape(8.dp)) {
+                                Text(ruleMsgs.joinToString("  •  "), color = if (ruleIsDanger) Color(0xFF991B1B) else Color(0xFF166534), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                             }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(value = bags, onValueChange = { bags = it }, label = { Text("Bags") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { rateFocus.requestFocus() }), singleLine = true, modifier = Modifier.weight(1f).focusRequester(bagsFocus))
-                            OutlinedTextField(value = rate, onValueChange = { rate = it }, label = { Text("Rate/Bag") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next), keyboardActions = KeyboardActions(onNext = { remFocus.requestFocus() }), singleLine = true, modifier = Modifier.weight(1f).focusRequester(rateFocus))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = !isFree, onClick = { isFree = false }, label = { Text("Paid") })
-                            FilterChip(selected = isFree, onClick = { isFree = true; rate = "0" }, label = { Text("Free Scheme") })
                         }
                         OutlinedTextField(value = remarks, onValueChange = { remarks = it }, label = { Text("Remarks") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { attemptSaveFeed() }), singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(remFocus))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = printSlip, onCheckedChange = { printSlip = it }); Text("Print", fontSize = 12.sp) }
                             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = sendSms, onCheckedChange = { sendSms = it }); Text("SMS/WA", fontSize = 12.sp) }
                         }
-                        val blockFree = isFree && memCode.isNotBlank() && (!selEligible || (selMaxQty > 0.0 && selIssued + reqBags > selMaxQty + 0.001))
-                        Button(
-                            onClick = { attemptSaveFeed() },
-                            enabled = !blockFree,
-                            colors = ButtonDefaults.buttonColors(containerColor = if (blockFree) AmpsMuted else AmpsTeal),
-                            modifier = Modifier.fillMaxWidth().height(46.dp)
-                        ) { Text(if (blockFree) "Blocked by Scheme Rule" else "Issue Cattle Feed", fontWeight = FontWeight.Bold) }
+                        val blockFree = !isPayment && isFree && memCode.isNotBlank() && (!selEligible || (selMaxQty > 0.0 && selIssued + reqBags > selMaxQty + 0.001))
+                        Button(onClick = { attemptSaveFeed() }, enabled = !blockFree, colors = ButtonDefaults.buttonColors(containerColor = if (blockFree) AmpsMuted else AmpsTeal), modifier = Modifier.fillMaxWidth().height(46.dp)) {
+                            Text(if (blockFree) "Blocked by Scheme Rule" else if (isPayment) "Record Feed Payment" else "Issue Cattle Feed", fontWeight = FontWeight.Bold)
+                        }
                         if (status.isNotBlank()) Text(status, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isErr) AmpsDanger else AmpsSuccess)
                     }
                 }
@@ -817,14 +843,14 @@ fun NativeCattleFeedScreen(
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Existing Feed Issues (${items.size})", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 13.5.sp)
+                    Text("Feed Ledger (${items.size} of $totalRows) • $paidRows Paid · $freeRows Free · $paymentRows Pay", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 12.5.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(value = filterSearch, onValueChange = { filterSearch = it }, label = { Text("Filter code, name, product") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { load() }), modifier = Modifier.weight(1f))
                         Button(onClick = { load() }, colors = ButtonDefaults.buttonColors(containerColor = AmpsNavy)) { Text("Go") }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("all" to "All", "paid" to "Paid", "free" to "Free Scheme").forEach { (k, lbl) ->
-                            FilterChip(selected = scopeFilter == k, onClick = { scopeFilter = k }, label = { Text(lbl, fontSize = 11.sp) })
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("all" to "All ($totalRows)", "paid" to "Paid ($paidRows)", "free" to "Free ($freeRows)", "payment" to "Pay ($paymentRows)").forEach { (k, lbl) ->
+                            FilterChip(selected = scopeFilter == k, onClick = { scopeFilter = k }, label = { Text(lbl, fontSize = 10.sp) })
                         }
                     }
                 }
@@ -833,20 +859,21 @@ fun NativeCattleFeedScreen(
         items(items) { r ->
             val id = r.optLong("id", 0L)
             val vno = r.optString("voucher_no")
-            val isFr = r.optInt("is_free", 0) == 1
+            val cat = r.optString("category", if (r.optInt("is_free", 0) == 1) "FREE" else "PAID")
             val amtV = r.optDouble("amount", 0.0)
+            val badgeCol = when (cat) { "FREE" -> AmpsTeal; "PAYMENT" -> AmpsSuccess; else -> AmpsNavy }
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
                 Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("#${r.optString("mem_code")}  ${r.optString("feed_name")}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = AmpsInk, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                        Text(if (isFr) "FREE" else "₹${"%.2f".format(Locale.US, amtV)}", fontWeight = FontWeight.Black, color = AmpsTeal, maxLines = 1, softWrap = false)
+                        Text(if (cat == "FREE") "FREE" else "₹${"%.2f".format(Locale.US, amtV)}", fontWeight = FontWeight.Black, color = badgeCol, maxLines = 1, softWrap = false)
                     }
-                    Text("${r.optString("txn_date")} • ${r.optString("member_name")} • ${r.optDouble("bags", 0.0)} bags • $vno", fontSize = 11.sp, color = AmpsMuted)
+                    Text("${r.optString("txn_date")} • $cat • ${r.optString("member_name")} • ${r.optDouble("bags", 0.0)} bags • $vno", fontSize = 10.5.sp, color = AmpsMuted)
                     HorizontalDivider(color = Color(0xFFE2E8F0))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (ui.auth.canEditRecord) TextButton(onClick = { editItem = r }) { Text("Edit", fontSize = 11.5.sp, color = AmpsNavy) }
                         TextButton(onClick = {
-                            val slip = "${societyName.uppercase(Locale.US)}\n--------------------------------\nFEED VOUCHER: $vno\nDATE: ${r.optString("txn_date")}\nCODE: #${r.optString("mem_code")} ${r.optString("member_name")}\nITEM: ${r.optString("feed_name")}\nBAGS: ${r.optDouble("bags", 0.0)}  AMT: ${if (isFr) "FREE" else "Rs.${"%.2f".format(Locale.US, amtV)}"}\n--------------------------------"
+                            val slip = "${societyName.uppercase(Locale.US)}\n--------------------------------\nFEED VOUCHER: $vno ($cat)\nDATE: ${r.optString("txn_date")}\nCODE: #${r.optString("mem_code")} ${r.optString("member_name")}\nITEM: ${r.optString("feed_name")}\nBAGS: ${r.optDouble("bags", 0.0)}  AMT: ${if (cat == "FREE") "FREE" else "Rs.${"%.2f".format(Locale.US, amtV)}"}\n--------------------------------"
                             onPrintReceipt(printerWidth, "Feed $vno", slip)
                         }) { Text("Print", fontSize = 11.5.sp, color = AmpsTeal) }
                         TextButton(onClick = {
@@ -857,7 +884,7 @@ fun NativeCattleFeedScreen(
                                     vm.notifyBanner(m, isError = false, title = "Feed SMS/WA", pushSystem = true)
                                 }.onFailure { isErr = true; status = it.message ?: "SMS failed" }
                             }
-                        }) { Text("SMS/WA", fontSize = 11.5.sp, color = Color(0xFF2563EB)) }
+                        }) { Text("SMS", fontSize = 11.5.sp, color = Color(0xFF2563EB)) }
                         if (ui.auth.canDeleteRecord) TextButton(onClick = { confirmDelete = r }) { Text("Delete", fontSize = 11.5.sp, color = AmpsDanger) }
                     }
                 }
@@ -870,9 +897,9 @@ fun NativeCattleFeedScreen(
 @Composable
 private fun LedgerKpi(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(10.dp), modifier = modifier) {
-        Column(modifier = Modifier.padding(9.dp)) {
-            Text(label, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = AmpsMuted)
-            Text(value, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(modifier = Modifier.padding(8.dp)) {
+            Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = AmpsMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

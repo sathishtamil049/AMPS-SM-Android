@@ -64,6 +64,10 @@ data class NativeProcUiState(
     val voiceLang: String = "english",
     val memberRuleNote: String = "",
     val idleTimeoutMinutes: Int = 5,
+    val pinNotSetDialog: Boolean = false,
+    val leaveGuardHwWarn: Boolean = true,
+    val activeHubTab: String = "purchase",
+    val leaveToWebTick: Int = 0,
     val scaleStatus: String = "Disconnected",
     val analyserStatus: String = "Disconnected",
     val lastReceiptText: String = "",
@@ -131,6 +135,7 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
             lastCatalogSync = api.getLastCatalogSync(),
             lastQueueSync = api.getLastQueueSync(),
             idleTimeoutMinutes = api.getIdleTimeoutMinutes(),
+            leaveGuardHwWarn = api.getLeaveGuardHwWarn(),
             showKgs = api.getShowKgsPref(saved.showKgsDefault),
             printBill = saved.autoPrintDefault,
             sendSms = saved.autoSmsDefault,
@@ -180,30 +185,33 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun applyMemberBillRule(m: CachedMemberEntity?) {
+        val stNow = _ui.value
+        val defPrint = stNow.auth.autoPrintDefault
+        val defSms = stNow.auth.autoSmsDefault
         if (m == null) {
-            val stNow = _ui.value
             _ui.value = stNow.copy(
-                printBill = stNow.auth.autoPrintDefault,
-                sendSms = stNow.auth.autoSmsDefault,
+                printBill = defPrint,
+                sendSms = defSms,
                 memberRuleNote = ""
             )
             return
         }
         val mode = m.billMode.trim().uppercase(Locale.US)
+        // Strict safety: member preference can OPT-OUT (turn OFF), never override a global OFF setting!
         val (pBill, sSms, note) = when (mode) {
-            "BILL & SMS", "BILL+SMS" -> Triple(true, true, "Rule: BILL & SMS")
-            "BILL ONLY" -> Triple(true, false, "Rule: BILL ONLY")
-            "SMS ONLY" -> Triple(false, true, "Rule: SMS ONLY")
-            "NONE" -> Triple(false, false, "Rule: NONE")
+            "BILL & SMS", "BILL+SMS" -> Triple(defPrint, defSms, "Member Pref: BILL & SMS")
+            "BILL ONLY" -> Triple(defPrint, false, "Member Pref: BILL ONLY (SMS Off)")
+            "SMS ONLY" -> Triple(false, defSms, "Member Pref: SMS ONLY (Print Off)")
+            "NONE" -> Triple(false, false, "Member Pref: NONE (Print/SMS Off)")
             else -> {
                 val wb = (m.wantBill == 1)
-                Triple(wb, true, if (wb) "Rule: Print + SMS" else "Rule: No Print")
+                Triple(defPrint && wb, defSms, if (wb) "Member Pref: Print" else "Member Pref: No Print")
             }
         }
         val fullNote = if (!m.status.equals("Active", ignoreCase = true) && m.status.isNotBlank()) {
             "INACTIVE (${m.status}) • $note"
         } else note
-        _ui.value = _ui.value.copy(
+        _ui.value = stNow.copy(
             printBill = pBill,
             sendSms = sSms,
             memberRuleNote = fullNote
@@ -264,8 +272,37 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
         if (api.isPinEnabled()) {
             _ui.value = _ui.value.copy(isLocked = true, authError = "")
         } else {
-            notifyBanner("Enable Quick PIN first in Diagnostics / Settings", isError = false)
+            _ui.value = _ui.value.copy(pinNotSetDialog = true)
         }
+    }
+
+    fun dismissPinNotSetDialog() {
+        _ui.value = _ui.value.copy(pinNotSetDialog = false)
+    }
+
+    fun setLeaveGuardHwWarn(warn: Boolean) {
+        api.setLeaveGuardHwWarn(warn)
+        _ui.value = _ui.value.copy(leaveGuardHwWarn = warn)
+    }
+
+    fun setActiveHubTab(tab: String) {
+        _ui.value = _ui.value.copy(activeHubTab = tab)
+    }
+
+    fun requestLeaveToWeb() {
+        _ui.value = _ui.value.copy(leaveToWebTick = _ui.value.leaveToWebTick + 1)
+    }
+
+    fun setCanNoFromServer(can: String) {
+        if (can.isNotBlank()) _ui.value = _ui.value.copy(canNo = can.trim())
+    }
+
+    fun hasProcUnsavedInputs(): Boolean {
+        val st = _ui.value
+        val qv = st.qtyLtrInput.trim().toDoubleOrNull() ?: 0.0
+        val fv = st.fatInput.trim().toDoubleOrNull() ?: 0.0
+        val sv = st.snfInput.trim().toDoubleOrNull() ?: 0.0
+        return st.memCodeInput.isNotBlank() || qv > 0.0 || fv > 0.0 || sv > 0.0
     }
 
     fun savePin(pin: String?) {

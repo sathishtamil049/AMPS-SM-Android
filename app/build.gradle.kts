@@ -12,8 +12,8 @@ android {
         applicationId = "com.smitpark.ampssm"
         minSdk = 24
         targetSdk = 36
-        versionCode = 15
-        versionName = "3.4.0"
+        versionCode = 16
+        versionName = "3.5.0"
 
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"https://aavin.smitpark.co.in\"")
     }
