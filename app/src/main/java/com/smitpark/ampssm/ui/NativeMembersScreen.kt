@@ -1,0 +1,546 @@
+package com.smitpark.ampssm.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.smitpark.ampssm.data.MobileApiClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val memberPhotoCache = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+
+private fun bitmapToBase64Jpeg(bmp: Bitmap): String {
+    val maxSide = 320
+    val scale = minOf(maxSide.toFloat() / bmp.width.coerceAtLeast(1), maxSide.toFloat() / bmp.height.coerceAtLeast(1), 1f)
+    val target = if (scale < 1f) {
+        Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true)
+    } else bmp
+    val baos = ByteArrayOutputStream()
+    target.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+    return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+}
+
+@Composable
+private fun MemberAvatar(fullPhotoUrl: String, name: String, sizeDp: Int = 46) {
+    var bmp by remember(fullPhotoUrl) { mutableStateOf(memberPhotoCache[fullPhotoUrl]) }
+    LaunchedEffect(fullPhotoUrl) {
+        if (fullPhotoUrl.isNotBlank() && bmp == null) {
+            withContext(Dispatchers.IO) {
+                try {
+                    val conn = URL(fullPhotoUrl).openConnection().apply { connectTimeout = 5000; readTimeout = 7000 }
+                    val decoded = conn.getInputStream().use { BitmapFactory.decodeStream(it) }
+                    if (decoded != null) {
+                        val ib = decoded.asImageBitmap()
+                        memberPhotoCache[fullPhotoUrl] = ib
+                        bmp = ib
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+    }
+    if (bmp != null) {
+        Image(
+            bitmap = bmp!!,
+            contentDescription = name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(sizeDp.dp).clip(CircleShape).background(AmpsSurfaceAlt)
+        )
+    } else {
+        val initials = name.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("").ifEmpty { "M" }
+        Box(
+            modifier = Modifier.size(sizeDp.dp).clip(CircleShape).background(AmpsNavy),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(initials, color = AmpsMint, fontWeight = FontWeight.Bold, fontSize = (sizeDp / 3).sp)
+        }
+    }
+}
+
+@Composable
+fun NativeMembersScreen(
+    vm: NativeProcurementViewModel,
+    societyName: String,
+    printerWidth: String,
+    onPrintReceipt: (String, String, String) -> Unit
+) {
+    val ctx = LocalContext.current
+    val api = remember { MobileApiClient(ctx) }
+    val scope = rememberCoroutineScope()
+    val serverBase = remember { api.getServerUrl() }
+    val ui by vm.ui.collectAsState()
+
+    var search by remember { mutableStateOf("") }
+    var list by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var status by remember { mutableStateOf("") }
+    var isErr by remember { mutableStateOf(false) }
+    var viewMember by remember { mutableStateOf<JSONObject?>(null) }
+    var editTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var showForm by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf<JSONObject?>(null) }
+
+    fun load() {
+        scope.launch {
+            api.fetchMembers(search).onSuccess {
+                list = it
+                if (isErr) { isErr = false; status = "" }
+            }.onFailure { isErr = true; status = it.message ?: "Failed to load members" }
+        }
+    }
+    LaunchedEffect(Unit) { load() }
+
+    confirmDelete?.let { m ->
+        val mc = m.optString("mem_code")
+        val mn = m.optString("name")
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            containerColor = Color.White,
+            title = { Text("Delete Member?", fontWeight = FontWeight.Bold, color = AmpsDanger) },
+            text = { Text("Permanently delete member #$mc ($mn)?", color = AmpsInk) },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AmpsDanger),
+                    onClick = {
+                        confirmDelete = null
+                        scope.launch {
+                            api.deleteMember(m.optInt("id", 0)).onSuccess {
+                                val msg = it.optString("message", "Deleted #$mc")
+                                isErr = false; status = msg
+                                vm.notifyBanner(msg, isError = false, title = "Member Deleted", pushSystem = true)
+                                vm.refreshCatalogOnly()
+                                load()
+                            }.onFailure { isErr = true; status = it.message ?: "Delete failed" }
+                        }
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } }
+        )
+    }
+
+    viewMember?.let { m ->
+        val mc = m.optString("mem_code")
+        val mn = m.optString("name")
+        val pRel = m.optString("photo").trimStart('/')
+        val pUrl = if (pRel.isNotBlank()) "$serverBase/$pRel" else ""
+        AlertDialog(
+            onDismissRequest = { viewMember = null },
+            containerColor = Color.White,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MemberAvatar(pUrl, mn, 48)
+                    Column {
+                        Text("#$mc  $mn", fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = AmpsNavy)
+                        Text("${m.optString("animal_type")} • ${m.optString("status", "Active")}", fontSize = 11.5.sp, color = AmpsTeal, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+            text = {
+                Column(modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    MemberDetailLine("Reg Date", m.optString("reg_date"))
+                    MemberDetailLine("Father / Spouse", m.optString("father_name"))
+                    MemberDetailLine("Gender", m.optString("gender"))
+                    MemberDetailLine("Mobile", m.optString("mobile_91", m.optString("mobile_no")))
+                    MemberDetailLine("RFID Tag", m.optString("rfid_tag"))
+                    MemberDetailLine("Address", m.optString("address"))
+                    HorizontalDivider(color = AmpsBorder)
+                    MemberDetailLine("Aadhaar No", m.optString("aadhar_no"))
+                    MemberDetailLine("PAN Card", m.optString("pan_card_no"))
+                    MemberDetailLine("Ration Card", m.optString("ration_card_no"))
+                    HorizontalDivider(color = AmpsBorder)
+                    MemberDetailLine("Bank Name", m.optString("bank_name"))
+                    MemberDetailLine("Branch", m.optString("branch_name"))
+                    MemberDetailLine("Account No", m.optString("acc_no"))
+                    MemberDetailLine("IFSC Code", m.optString("ifsc"))
+                    HorizontalDivider(color = AmpsBorder)
+                    MemberDetailLine("Incentive / L", "₹${"%.2f".format(Locale.US, m.optDouble("incentive_per_ltr", 0.0))}")
+                    MemberDetailLine("Bill Mode", m.optString("bill_mode", "BILL & SMS"))
+                    MemberDetailLine("Credit Limit", "₹${"%.2f".format(Locale.US, m.optDouble("credit_limit", 0.0))}")
+                    MemberDetailLine("Share Capital", "₹${"%.2f".format(Locale.US, m.optDouble("share_capital", 0.0))}")
+                    MemberDetailLine("Opening Balance", "₹${"%.2f".format(Locale.US, m.optDouble("opening_balance", 0.0))}")
+                }
+            },
+            confirmButton = {
+                if (ui.auth.canEditRecord) {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
+                        onClick = { editTarget = m; viewMember = null; showForm = true }
+                    ) { Text("Edit") }
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        val slip = "${societyName.uppercase(Locale.US)}\n--------------------------------\nPRODUCER PROFILE\nCODE: #$mc\nNAME: $mn\nMOB : ${m.optString("mobile_91", m.optString("mobile_no"))}\nANIMAL: ${m.optString("animal_type")}\nBANK: ${m.optString("bank_name")}\nA/C : ${m.optString("acc_no")}\nIFSC: ${m.optString("ifsc")}\n--------------------------------"
+                        onPrintReceipt(printerWidth, "Member #$mc", slip)
+                    }) { Text("Print Card", color = AmpsNavy) }
+                    TextButton(onClick = { viewMember = null }) { Text("Close") }
+                }
+            }
+        )
+    }
+
+    if (showForm) {
+        MemberFullFormDialog(
+            initial = editTarget,
+            serverBase = serverBase,
+            onSave = { payload, isUpdate ->
+                scope.launch {
+                    api.saveMemberJson(payload).onSuccess { j ->
+                        val msg = j.optString("message", if (isUpdate) "Member updated" else "Member added")
+                        val pUrlNew = j.optString("photo_url", "")
+                        if (pUrlNew.isNotBlank()) memberPhotoCache.remove("$serverBase/${pUrlNew.trimStart('/')}")
+                        isErr = false; status = msg
+                        showForm = false; editTarget = null
+                        vm.notifyBanner(msg, isError = false, title = if (isUpdate) "Member Updated" else "Member Added", pushSystem = true)
+                        vm.refreshCatalogOnly()
+                        load()
+                    }.onFailure { isErr = true; status = it.message ?: "Save failed" }
+                }
+            },
+            onDismiss = { showForm = false; editTarget = null }
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(AmpsBg).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            Text("Members Directory", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 15.sp)
+                            Text("${list.size} producers loaded", fontSize = 11.5.sp, color = AmpsMuted)
+                        }
+                        if (ui.auth.canAddRecord) {
+                            Button(
+                                onClick = { editTarget = null; showForm = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
+                                shape = RoundedCornerShape(8.dp)
+                            ) { Text("+ Add Member", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            label = { Text("Search code, name, mobile, Aadhaar") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(onClick = { load() }, colors = ButtonDefaults.buttonColors(containerColor = AmpsNavy)) {
+                            Text("Go", fontSize = 12.sp)
+                        }
+                    }
+                    if (status.isNotBlank()) {
+                        Text(status, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isErr) AmpsDanger else AmpsSuccess)
+                    }
+                }
+            }
+        }
+
+        items(list) { m ->
+            val mc = m.optString("mem_code")
+            val mn = m.optString("name")
+            val mob = m.optString("mobile_91", m.optString("mobile_no"))
+            val ani = m.optString("animal_type", "Cow")
+            val stTxt = m.optString("status", "Active")
+            val inc = m.optDouble("incentive_per_ltr", 0.0)
+            val pRel = m.optString("photo").trimStart('/')
+            val pUrl = if (pRel.isNotBlank()) "$serverBase/$pRel" else ""
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().clickable { viewMember = m }
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MemberAvatar(pUrl, mn, 44)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("#$mc  $mn", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = AmpsInk)
+                            Text("Mob: ${mob.ifBlank { "-" }} • Inc: ₹${"%.2f".format(Locale.US, inc)}/L", fontSize = 11.sp, color = AmpsMuted)
+                            val bName = m.optString("bank_name")
+                            val accNo = m.optString("acc_no")
+                            if (bName.isNotBlank() || accNo.isNotBlank()) {
+                                Text("Bank: $bName ${if (accNo.isNotBlank()) "($accNo)" else ""}", fontSize = 10.5.sp, color = AmpsNavy)
+                            }
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(ani, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsTeal)
+                            Text(stTxt, fontSize = 10.sp, color = if (stTxt.equals("Active", true)) AmpsSuccess else AmpsDanger, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    HorizontalDivider(color = Color(0xFFE2E8F0))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { viewMember = m }) { Text("View", fontSize = 11.5.sp, color = AmpsNavy) }
+                        if (ui.auth.canEditRecord) TextButton(onClick = { editTarget = m; showForm = true }) { Text("Edit", fontSize = 11.5.sp, color = AmpsTeal) }
+                        TextButton(onClick = {
+                            val slip = "${societyName.uppercase(Locale.US)}\n--------------------------------\nPRODUCER CARD\nCODE: #$mc\nNAME: $mn\nMOB : $mob\nANIMAL: $ani  INC: Rs.${"%.2f".format(Locale.US, inc)}/L\n--------------------------------"
+                            onPrintReceipt(printerWidth, "Member #$mc", slip)
+                        }) { Text("Print", fontSize = 11.5.sp, color = Color(0xFF2563EB)) }
+                        if (ui.auth.canDeleteRecord) TextButton(onClick = { confirmDelete = m }) { Text("Delete", fontSize = 11.5.sp, color = AmpsDanger) }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(10.dp)) }
+    }
+}
+
+@Composable
+private fun MemberDetailLine(label: String, value: String) {
+    val v = value.ifBlank { "-" }
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AmpsMuted, modifier = Modifier.weight(0.42f))
+        Text(v, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AmpsInk, modifier = Modifier.weight(0.58f))
+    }
+}
+
+@Composable
+private fun MemberFullFormDialog(
+    initial: JSONObject?,
+    serverBase: String,
+    onSave: (JSONObject, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val isEdit = initial != null
+    val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+
+    var memCode by remember { mutableStateOf(initial?.optString("mem_code") ?: "") }
+    var regDate by remember { mutableStateOf(initial?.optString("reg_date")?.ifBlank { today } ?: today) }
+    var name by remember { mutableStateOf(initial?.optString("name") ?: "") }
+    var fatherName by remember { mutableStateOf(initial?.optString("father_name") ?: "") }
+    var gender by remember { mutableStateOf(initial?.optString("gender")?.ifBlank { "Male" } ?: "Male") }
+    var animalType by remember { mutableStateOf(initial?.optString("animal_type")?.ifBlank { "Cow" } ?: "Cow") }
+    var status by remember { mutableStateOf(initial?.optString("status")?.ifBlank { "Active" } ?: "Active") }
+    var rfidTag by remember { mutableStateOf(initial?.optString("rfid_tag") ?: "") }
+    var mobileNo by remember { mutableStateOf(initial?.optString("mobile_no") ?: "") }
+    var address by remember { mutableStateOf(initial?.optString("address") ?: "") }
+    var aadharNo by remember { mutableStateOf(initial?.optString("aadhar_no") ?: "") }
+    var panNo by remember { mutableStateOf(initial?.optString("pan_card_no") ?: "") }
+    var rationNo by remember { mutableStateOf(initial?.optString("ration_card_no") ?: "") }
+    var bankName by remember { mutableStateOf(initial?.optString("bank_name") ?: "") }
+    var branchName by remember { mutableStateOf(initial?.optString("branch_name") ?: "") }
+    var accNo by remember { mutableStateOf(initial?.optString("acc_no") ?: "") }
+    var ifsc by remember { mutableStateOf(initial?.optString("ifsc") ?: "") }
+    var incentive by remember { mutableStateOf("%.2f".format(Locale.US, initial?.optDouble("incentive_per_ltr", 0.0) ?: 0.0)) }
+    var billMode by remember { mutableStateOf(initial?.optString("bill_mode")?.ifBlank { "BILL & SMS" } ?: "BILL & SMS") }
+    var creditLimit by remember { mutableStateOf("%.2f".format(Locale.US, initial?.optDouble("credit_limit", 0.0) ?: 0.0)) }
+    var shareCap by remember { mutableStateOf("%.2f".format(Locale.US, initial?.optDouble("share_capital", 0.0) ?: 0.0)) }
+    var openBal by remember { mutableStateOf("%.2f".format(Locale.US, initial?.optDouble("opening_balance", 0.0) ?: 0.0)) }
+
+    var pickedBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var pickedB64 by remember { mutableStateOf("") }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
+        if (bmp != null) {
+            pickedBmp = bmp
+            pickedB64 = bitmapToBase64Jpeg(bmp)
+        }
+    }
+    val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                if (bmp != null) {
+                    pickedBmp = bmp
+                    pickedB64 = bitmapToBase64Jpeg(bmp)
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    val existingPhotoRel = initial?.optString("photo")?.trimStart('/') ?: ""
+    val existingPhotoUrl = if (existingPhotoRel.isNotBlank()) "$serverBase/$existingPhotoRel" else ""
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = { Text(if (isEdit) "Edit Member #$memCode" else "Add New Member (Full KYC)", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 16.sp) },
+        text = {
+            Column(modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Photo Upload Card
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (pickedBmp != null) {
+                        Image(bitmap = pickedBmp!!.asImageBitmap(), contentDescription = "Photo", contentScale = ContentScale.Crop, modifier = Modifier.size(62.dp).clip(CircleShape))
+                    } else {
+                        MemberAvatar(existingPhotoUrl, name.ifBlank { "M" }, 62)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Producer Photo", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AmpsNavy)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { cameraLauncher.launch(null) }) { Text("Camera", fontSize = 11.sp) }
+                            OutlinedButton(onClick = { galleryLauncher.launch("image/*") }) { Text("Gallery", fontSize = 11.sp) }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = AmpsBorder)
+                Text("1. Identity Details", fontWeight = FontWeight.Bold, color = AmpsTeal, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = memCode, onValueChange = { memCode = it }, label = { Text("Code *") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.weight(0.4f))
+                    OutlinedTextField(value = regDate, onValueChange = { regDate = it }, label = { Text("Reg Date") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.weight(0.6f))
+                }
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name *") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = fatherName, onValueChange = { fatherName = it }, label = { Text("Father / Spouse Name") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = mobileNo, onValueChange = { mobileNo = it }, label = { Text("Mobile") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next), modifier = Modifier.weight(0.6f))
+                    OutlinedTextField(value = rfidTag, onValueChange = { rfidTag = it }, label = { Text("RFID") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.weight(0.4f))
+                }
+                OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Male", "Female").forEach { g ->
+                        FilterChip(selected = gender == g, onClick = { gender = g }, label = { Text(g, fontSize = 11.sp) })
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    listOf("Cow", "Buffalo", "Both").forEach { a ->
+                        FilterChip(selected = animalType == a, onClick = { animalType = a }, label = { Text(a, fontSize = 10.5.sp) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("Active", "Inactive").forEach { s ->
+                        FilterChip(selected = status == s, onClick = { status = s }, label = { Text(s, fontSize = 11.sp) })
+                    }
+                }
+
+                HorizontalDivider(color = AmpsBorder)
+                Text("2. KYC Documents", fontWeight = FontWeight.Bold, color = AmpsTeal, fontSize = 12.sp)
+                OutlinedTextField(value = aadharNo, onValueChange = { aadharNo = it }, label = { Text("Aadhaar Number") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = panNo, onValueChange = { panNo = it.uppercase(Locale.US) }, label = { Text("PAN No") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = rationNo, onValueChange = { rationNo = it }, label = { Text("Ration Card") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.weight(1f))
+                }
+
+                HorizontalDivider(color = AmpsBorder)
+                Text("3. Bank Details", fontWeight = FontWeight.Bold, color = AmpsTeal, fontSize = 12.sp)
+                OutlinedTextField(value = bankName, onValueChange = { bankName = it }, label = { Text("Bank Name") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = branchName, onValueChange = { branchName = it }, label = { Text("Branch Name") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = accNo, onValueChange = { accNo = it }, label = { Text("Account No") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next), modifier = Modifier.weight(0.58f))
+                    OutlinedTextField(value = ifsc, onValueChange = { ifsc = it.uppercase(Locale.US) }, label = { Text("IFSC") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.weight(0.42f))
+                }
+
+                HorizontalDivider(color = AmpsBorder)
+                Text("4. Billing & Finance", fontWeight = FontWeight.Bold, color = AmpsTeal, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = incentive, onValueChange = { incentive = it }, label = { Text("Inc ₹/L") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = creditLimit, onValueChange = { creditLimit = it }, label = { Text("Credit Limit") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next), modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = shareCap, onValueChange = { shareCap = it }, label = { Text("Share Cap") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = openBal, onValueChange = { openBal = it }, label = { Text("Opening Bal") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done), modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("BILL & SMS", "BILL ONLY", "SMS ONLY", "NONE").forEach { bm ->
+                        FilterChip(selected = billMode == bm, onClick = { billMode = bm }, label = { Text(bm.replace("BILL & ", "B+"), fontSize = 9.5.sp) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
+                onClick = {
+                    val p = JSONObject().apply {
+                        put("id", initial?.optInt("id", 0) ?: 0)
+                        put("mem_code", memCode.trim())
+                        put("reg_date", regDate.trim())
+                        put("name", name.trim())
+                        put("father_name", fatherName.trim())
+                        put("gender", gender)
+                        put("animal_type", animalType)
+                        put("status", status)
+                        put("rfid_tag", rfidTag.trim())
+                        put("mobile_no", mobileNo.trim())
+                        put("address", address.trim())
+                        put("aadhar_no", aadharNo.trim())
+                        put("pan_card_no", panNo.trim())
+                        put("ration_card_no", rationNo.trim())
+                        put("bank_name", bankName.trim())
+                        put("branch_name", branchName.trim())
+                        put("acc_no", accNo.trim())
+                        put("ifsc", ifsc.trim())
+                        put("incentive_per_ltr", incentive.toDoubleOrNull() ?: 0.0)
+                        put("bill_mode", billMode)
+                        put("credit_limit", creditLimit.toDoubleOrNull() ?: 0.0)
+                        put("share_capital", shareCap.toDoubleOrNull() ?: 0.0)
+                        put("opening_balance", openBal.toDoubleOrNull() ?: 0.0)
+                        if (pickedB64.isNotBlank()) {
+                            put("photo_base64", pickedB64)
+                            put("photo_filename", "mem_${memCode.trim()}.jpg")
+                        }
+                    }
+                    onSave(p, isEdit)
+                }
+            ) { Text(if (isEdit) "Update Member" else "Save Member") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
