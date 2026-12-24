@@ -29,6 +29,9 @@ data class MobileAuthState(
     val canCapacityLtr: Double = 40.0,
     val kgsFactor: Double = 1.030,
     val tareCommand: String = "T",
+    val showKgsDefault: Boolean = false,
+    val autoPrintDefault: Boolean = false,
+    val autoSmsDefault: Boolean = false,
     val printerWidth: String = "2inch",
     val billLanguage: String = "english",
     val societyName: String = "VRPD-19 Koovadu MPCS"
@@ -86,6 +89,24 @@ class MobileApiClient(private val context: Context) {
     fun setIdleTimeoutMinutes(mins: Int) {
         val safe = mins.coerceIn(0, 60)
         prefs.edit().putInt("native_idle_timeout_min", safe).apply()
+    }
+
+    fun getVoiceLanguage(): String = prefs.getString("native_voice_lang", "english") ?: "english"
+
+    fun setVoiceLanguage(lang: String) {
+        val safe = when (lang.trim().lowercase(Locale.US)) {
+            "tamil", "ta" -> "tamil"
+            "both", "en+ta" -> "both"
+            else -> "english"
+        }
+        prefs.edit().putString("native_voice_lang", safe).apply()
+    }
+
+    fun getShowKgsPref(fallback: Boolean): Boolean =
+        if (prefs.contains("native_show_kgs")) prefs.getBoolean("native_show_kgs", fallback) else fallback
+
+    fun setShowKgsPref(show: Boolean) {
+        prefs.edit().putBoolean("native_show_kgs", show).apply()
     }
 
     fun setPinCode(pin: String?) {
@@ -146,6 +167,9 @@ class MobileApiClient(private val context: Context) {
             canCapacityLtr = prefs.getFloat("can_capacity_ltr", 40.0f).toDouble(),
             kgsFactor = prefs.getFloat("kgs_factor", 1.030f).toDouble(),
             tareCommand = prefs.getString("tare_command", "T") ?: "T",
+            showKgsDefault = prefs.getBoolean("show_kgs_default", false),
+            autoPrintDefault = prefs.getBoolean("auto_print_default", false),
+            autoSmsDefault = prefs.getBoolean("auto_sms_default", false),
             printerWidth = prefs.getString("printer_width", "2inch") ?: "2inch",
             billLanguage = prefs.getString("bill_language", "english") ?: "english",
             societyName = prefs.getString("society_name", "VRPD-19 Koovadu MPCS") ?: "VRPD-19 Koovadu MPCS"
@@ -180,11 +204,14 @@ class MobileApiClient(private val context: Context) {
             canAdd = cAdd,
             canEdit = cEdit,
             canDelete = cDel,
-            rateMode = prefs.getString("rate_mode", "matrix_table") ?: "matrix_table",
-            tsFactor = prefs.getFloat("ts_factor", 3.40f).toDouble(),
+            rateMode = cfg.optString("rate_mode", prefs.getString("rate_mode", "matrix_table") ?: "matrix_table"),
+            tsFactor = cfg.optDouble("default_ts_factor", prefs.getFloat("ts_factor", 3.40f).toDouble()),
             canCapacityLtr = cfg.optDouble("can_capacity_ltr", 40.0),
             kgsFactor = cfg.optDouble("kgs_factor", 1.030),
             tareCommand = cfg.optString("tare_command", "T"),
+            showKgsDefault = cfg.optBoolean("show_kgs_default", prefs.getBoolean("show_kgs_default", false)),
+            autoPrintDefault = cfg.optBoolean("auto_print_receipt", prefs.getBoolean("auto_print_default", false)),
+            autoSmsDefault = cfg.optBoolean("auto_send_sms", prefs.getBoolean("auto_sms_default", false)),
             printerWidth = cfg.optString("printer_width", "2inch"),
             billLanguage = cfg.optString("bill_language", "english"),
             societyName = cfg.optString("society_name", "VRPD-19 Koovadu MPCS")
@@ -199,6 +226,11 @@ class MobileApiClient(private val context: Context) {
             .putBoolean("mobile_can_add", st.canAdd)
             .putBoolean("mobile_can_edit", st.canEdit)
             .putBoolean("mobile_can_delete", st.canDelete)
+            .putString("rate_mode", st.rateMode)
+            .putFloat("ts_factor", st.tsFactor.toFloat())
+            .putBoolean("show_kgs_default", st.showKgsDefault)
+            .putBoolean("auto_print_default", st.autoPrintDefault)
+            .putBoolean("auto_sms_default", st.autoSmsDefault)
             .putFloat("can_capacity_ltr", st.canCapacityLtr.toFloat())
             .putFloat("kgs_factor", st.kgsFactor.toFloat())
             .putString("tare_command", st.tareCommand)
@@ -305,6 +337,10 @@ class MobileApiClient(private val context: Context) {
                 .putFloat("ts_factor", cfg.optDouble("default_ts_factor", 3.40).toFloat())
                 .putFloat("can_capacity_ltr", cfg.optDouble("can_capacity_ltr", 40.0).toFloat())
                 .putFloat("kgs_factor", cfg.optDouble("kgs_factor", 1.030).toFloat())
+                .putBoolean("show_kgs_default", cfg.optBoolean("show_kgs_default", false))
+                .putBoolean("auto_print_default", cfg.optBoolean("auto_print_receipt", false))
+                .putBoolean("auto_send_sms", cfg.optBoolean("auto_send_sms", false))
+                .putBoolean("auto_sms_default", cfg.optBoolean("auto_send_sms", false))
                 .putString("printer_width", cfg.optString("printer_width", "2inch"))
                 .putString("bill_language", cfg.optString("bill_language", "english"))
                 .putString("society_name", comp.optString("society_name", "VRPD-19 Koovadu MPCS"))
@@ -625,6 +661,91 @@ class MobileApiClient(private val context: Context) {
             if (code !in 200..299 || !j.optBoolean("ok", false)) return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
             Result.success(j)
         } catch (e: Exception) { Result.failure(e) }
+    }
+
+    suspend fun demoRegister(
+        fullName: String,
+        societyName: String,
+        whatsappMobile: String,
+        email: String,
+        address: String
+    ): Result<JSONObject> = withContext(Dispatchers.IO) {
+        try {
+            val body = JSONObject().apply {
+                put("full_name", fullName.trim())
+                put("society_name", societyName.trim())
+                put("whatsapp_mobile", whatsappMobile.trim())
+                put("email", email.trim())
+                put("address", address.trim())
+            }.toString()
+            val (code, resp) = postJson("${getServerUrl()}/api/mobile/demo-register", body, null)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "Demo registration failed (HTTP $code)")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun demoStatus(demoRegToken: String): Result<JSONObject> = withContext(Dispatchers.IO) {
+        try {
+            val q = URLEncoder.encode(demoRegToken, "UTF-8")
+            val (code, resp) = getJson("${getServerUrl()}/api/mobile/demo-status?token=$q", "")
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "Status HTTP $code")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun demoVerifyOtp(demoRegToken: String, otp: String): Result<JSONObject> = withContext(Dispatchers.IO) {
+        try {
+            val body = JSONObject().apply {
+                put("demo_reg_token", demoRegToken)
+                put("otp", otp.trim())
+            }.toString()
+            val (code, resp) = postJson("${getServerUrl()}/api/mobile/demo-verify-otp", body, null)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "OTP verify failed (HTTP $code)")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun demoResendOtp(demoRegToken: String): Result<JSONObject> = withContext(Dispatchers.IO) {
+        try {
+            val body = JSONObject().put("demo_reg_token", demoRegToken).toString()
+            val (code, resp) = postJson("${getServerUrl()}/api/mobile/demo-resend-otp", body, null)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "Resend failed (HTTP $code)")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun demoResendEmail(demoRegToken: String): Result<JSONObject> = withContext(Dispatchers.IO) {
+        try {
+            val body = JSONObject().put("demo_reg_token", demoRegToken).toString()
+            val (code, resp) = postJson("${getServerUrl()}/api/mobile/demo-resend-email", body, null)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "Resend failed (HTTP $code)")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     private fun getJson(urlStr: String, token: String): Pair<Int, String> {

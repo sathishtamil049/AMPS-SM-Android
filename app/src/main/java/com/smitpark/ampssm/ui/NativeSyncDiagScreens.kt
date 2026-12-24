@@ -381,6 +381,26 @@ fun NativeDiagnosticsScreen(
                     )
                     val modsTxt = if (ui.auth.isAdmin) "ALL MODULES (Admin)" else if (!ui.auth.hasExplicitModules) "Pending refresh" else ui.auth.allowedModules.joinToString(", ").ifBlank { "None" }
                     Text("Modules: $modsTxt", fontSize = 11.sp, color = AmpsMuted)
+                    Text(
+                        "Rate Mode: ${ui.auth.rateMode.uppercase(Locale.US)} • TS Factor: ${"%.2f".format(Locale.US, ui.auth.tsFactor)} • KGS: ${if (ui.showKgs) "Shown" else "Hidden"} (×${"%.3f".format(Locale.US, ui.auth.kgsFactor)})",
+                        fontSize = 11.sp,
+                        color = AmpsNavy,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    HorizontalDivider(color = AmpsBorder)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Voice Readout Language", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AmpsNavy)
+                        OutlinedButton(onClick = vm::testVoice) { Text("Test Voice", fontSize = 11.sp) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("english" to "English", "tamil" to "தமிழ்", "both" to "Both").forEach { (k, lbl) ->
+                            FilterChip(
+                                selected = ui.voiceLang == k,
+                                onClick = { vm.setVoiceLang(k) },
+                                label = { Text(lbl, fontSize = 10.5.sp) }
+                            )
+                        }
+                    }
                     HorizontalDivider(color = AmpsBorder)
                     Text("Idle Auto-Lock / Logout Timeout (0 = Off)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AmpsNavy)
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {

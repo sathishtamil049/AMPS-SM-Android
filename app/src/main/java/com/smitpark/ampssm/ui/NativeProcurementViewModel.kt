@@ -49,15 +49,19 @@ data class NativeProcUiState(
     val memCodeInput: String = "",
     val matchedMember: CachedMemberEntity? = null,
     val qtyLtrInput: String = "",
+    val kgsInput: String = "",
+    val showKgs: Boolean = false,
     val fatInput: String = "",
     val snfInput: String = "",
     val lrInput: String = "0.0",
     val waterInput: String = "0.0",
     val computedRate: Double = 0.0,
     val computedAmount: Double = 0.0,
-    val sendSms: Boolean = true,
-    val printBill: Boolean = true,
+    val rateSourceLabel: String = "",
+    val sendSms: Boolean = false,
+    val printBill: Boolean = false,
     val ttsEnabled: Boolean = true,
+    val voiceLang: String = "english",
     val memberRuleNote: String = "",
     val idleTimeoutMinutes: Int = 5,
     val scaleStatus: String = "Disconnected",
@@ -126,7 +130,11 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
             serverUrl = api.getServerUrl(),
             lastCatalogSync = api.getLastCatalogSync(),
             lastQueueSync = api.getLastQueueSync(),
-            idleTimeoutMinutes = api.getIdleTimeoutMinutes()
+            idleTimeoutMinutes = api.getIdleTimeoutMinutes(),
+            showKgs = api.getShowKgsPref(saved.showKgsDefault),
+            printBill = saved.autoPrintDefault,
+            sendSms = saved.autoSmsDefault,
+            voiceLang = api.getVoiceLanguage()
         )
         tts = TextToSpeech(app) { st ->
             if (st == TextToSpeech.SUCCESS) {
@@ -173,7 +181,12 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun applyMemberBillRule(m: CachedMemberEntity?) {
         if (m == null) {
-            _ui.value = _ui.value.copy(memberRuleNote = "")
+            val stNow = _ui.value
+            _ui.value = stNow.copy(
+                printBill = stNow.auth.autoPrintDefault,
+                sendSms = stNow.auth.autoSmsDefault,
+                memberRuleNote = ""
+            )
             return
         }
         val mode = m.billMode.trim().uppercase(Locale.US)
@@ -345,6 +358,9 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
                 auth = updated,
                 isBusy = false,
                 lastCatalogSync = api.getLastCatalogSync(),
+                showKgs = api.getShowKgsPref(updated.showKgsDefault),
+                printBill = if (_ui.value.matchedMember == null) updated.autoPrintDefault else _ui.value.printBill,
+                sendSms = if (_ui.value.matchedMember == null) updated.autoSmsDefault else _ui.value.sendSms,
                 syncTick = _ui.value.syncTick + 1
             )
             b.fold(
@@ -425,6 +441,9 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
                 isBusy = false,
                 lastCatalogSync = api.getLastCatalogSync(),
                 lastQueueSync = api.getLastQueueSync(),
+                showKgs = api.getShowKgsPref(updated.showKgsDefault),
+                printBill = if (_ui.value.matchedMember == null) updated.autoPrintDefault else _ui.value.printBill,
+                sendSms = if (_ui.value.matchedMember == null) updated.autoSmsDefault else _ui.value.sendSms,
                 syncTick = _ui.value.syncTick + 1
             )
             if (!silent) {
@@ -501,7 +520,10 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onQtyChanged(v: String) {
-        _ui.value = _ui.value.copy(qtyLtrInput = v)
+        val l = v.trim().toDoubleOrNull() ?: 0.0
+        val fac = _ui.value.auth.kgsFactor.takeIf { it > 0 } ?: 1.030
+        val kStr = if (l > 0.0) "%.3f".format(Locale.US, l * fac) else ""
+        _ui.value = _ui.value.copy(qtyLtrInput = v, kgsInput = kStr)
         recomputeRate()
     }
 
@@ -555,7 +577,7 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
                 val isKgs = clean.contains("kg", ignoreCase = true)
                 val kgsFac = _ui.value.auth.kgsFactor.takeIf { it > 0 } ?: 1.030
                 val ltr = if (isKgs) numMatch / kgsFac else numMatch
-                _ui.value = _ui.value.copy(qtyLtrInput = "%.3f".format(Locale.US, ltr))
+                _ui.value = _ui.value.copy(qtyLtrInput = "%.3f".format(Locale.US, ltr), kgsInput = "%.3f".format(Locale.US, ltr * kgsFac))
                 recomputeRate()
             }
         } else if (kind == "analyser") {
@@ -583,10 +605,120 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleSms(enabled: Boolean) { _ui.value = _ui.value.copy(sendSms = enabled) }
     fun togglePrint(enabled: Boolean) { _ui.value = _ui.value.copy(printBill = enabled) }
 
+    fun toggleShowKgs(enabled: Boolean) {
+        api.setShowKgsPref(enabled)
+        val cur = _ui.value
+        val newKgs = if (enabled && cur.kgsInput.isBlank()) {
+            val l = cur.qtyLtrInput.trim().toDoubleOrNull() ?: 0.0
+            if (l > 0.0) "%.3f".format(Locale.US, l * (cur.auth.kgsFactor.takeIf { it > 0 } ?: 1.030)) else ""
+        } else cur.kgsInput
+        _ui.value = cur.copy(showKgs = enabled, kgsInput = newKgs)
+    }
+
+    fun onKgsChanged(v: String) {
+        val k = v.trim().toDoubleOrNull() ?: 0.0
+        val fac = _ui.value.auth.kgsFactor.takeIf { it > 0 } ?: 1.030
+        val ltrStr = if (k > 0.0) "%.3f".format(Locale.US, k / fac) else ""
+        _ui.value = _ui.value.copy(kgsInput = v, qtyLtrInput = ltrStr)
+        recomputeRate()
+    }
+
+    fun setVoiceLang(lang: String) {
+        api.setVoiceLanguage(lang)
+        val norm = api.getVoiceLanguage()
+        _ui.value = _ui.value.copy(voiceLang = norm)
+        if (norm == "tamil" || norm == "both") {
+            val avail = tts?.isLanguageAvailable(Locale("ta", "IN")) ?: TextToSpeech.LANG_MISSING_DATA
+            if (avail == TextToSpeech.LANG_MISSING_DATA || avail == TextToSpeech.LANG_NOT_SUPPORTED) {
+                notifyBanner("Tamil TTS voice pack not installed on this phone (Settings → Text-to-Speech → Tamil).", isError = true)
+            }
+        }
+    }
+
+    private fun speakText(text: String, locale: Locale, queueMode: Int, uttId: String): Boolean {
+        val engine = tts ?: return false
+        if (!ttsReady) return false
+        val avail = engine.isLanguageAvailable(locale)
+        if (avail == TextToSpeech.LANG_MISSING_DATA || avail == TextToSpeech.LANG_NOT_SUPPORTED) {
+            return false
+        }
+        engine.language = locale
+        engine.speak(text, queueMode, null, uttId)
+        return true
+    }
+
+    private fun announceEntry(code: String, qty: Double, gross: Double, uttId: String) {
+        val lang = _ui.value.voiceLang
+        val qtyStr = "%.2f".format(Locale.US, qty)
+        val amtStr = "%.0f".format(Locale.US, gross)
+        val enText = "Code $code, $qtyStr litres, $amtStr rupees"
+        val taText = "எண் $code, $qtyStr லிட்டர், $amtStr ரூபாய்"
+        val enLoc = Locale("en", "IN")
+        val taLoc = Locale("ta", "IN")
+        when (lang) {
+            "tamil" -> {
+                if (!speakText(taText, taLoc, TextToSpeech.QUEUE_FLUSH, "${uttId}_ta")) {
+                    speakText(enText, enLoc, TextToSpeech.QUEUE_FLUSH, "${uttId}_en_fb")
+                }
+            }
+            "both" -> {
+                val enOk = speakText(enText, enLoc, TextToSpeech.QUEUE_FLUSH, "${uttId}_en")
+                val qMode = if (enOk) TextToSpeech.QUEUE_ADD else TextToSpeech.QUEUE_FLUSH
+                speakText(taText, taLoc, qMode, "${uttId}_ta")
+            }
+            else -> speakText(enText, enLoc, TextToSpeech.QUEUE_FLUSH, "${uttId}_en")
+        }
+    }
+
+    fun testVoice() {
+        announceEntry("7", 1.50, 62.0, "test_${System.currentTimeMillis()}")
+    }
+
+    fun removeSyncedQueueByServer(serverId: Long, billNo: String) {
+        viewModelScope.launch {
+            dao.deleteByServerRef(serverId, billNo)
+        }
+    }
+
     fun normalizeFatSnf(raw: String): Double {
         val v = raw.trim().toDoubleOrNull() ?: 0.0
         if (v <= 0.0) return 0.0
         return if (v >= 13.0 && v < 120.0) (v / 10.0) else v
+    }
+
+    private suspend fun resolveRateLocal(animal: String, fat: Double, snf: Double, auth: MobileAuthState): Pair<Double, String> {
+        val fatR = kotlin.math.round(fat * 10.0) / 10.0
+        val snfR = kotlin.math.round(snf * 10.0) / 10.0
+        val tsSum = kotlin.math.round((fatR + snfR) * 100.0) / 100.0
+        val mode = auth.rateMode.trim().lowercase(Locale.US)
+
+        suspend fun lookupMatrix(): Pair<Double, String>? {
+            val row = dao.findMatrixRate(animal, fatR, snfR) ?: dao.findMatrixRateAnyAnimal(fatR, snfR)
+            return if (row != null && row.ratePerLtr > 0.0) {
+                (kotlin.math.round(row.ratePerLtr * 100.0) / 100.0) to "Matrix"
+            } else null
+        }
+
+        suspend fun lookupSlab(): Pair<Double, String>? {
+            val slab = dao.findTsSlab(animal, tsSum) ?: dao.findTsSlabAnyAnimal(tsSum)
+            return if (slab != null && slab.tsRate > 0.0) {
+                val r = kotlin.math.round(tsSum * (slab.tsRate / 100.0) * 100.0) / 100.0
+                r to "TS Slab (${"%.2f".format(Locale.US, slab.tsRate)})"
+            } else null
+        }
+
+        fun calcFormula(): Pair<Double, String> {
+            val f = auth.tsFactor.takeIf { it > 0.0 } ?: 3.40
+            val r = kotlin.math.round(tsSum * f * 100.0) / 100.0
+            return r to "TS Formula (×${"%.2f".format(Locale.US, f)})"
+        }
+
+        return when (mode) {
+            "matrix_table" -> lookupMatrix() ?: (0.0 to "Matrix (Not Found)")
+            "ts_slab" -> lookupSlab() ?: calcFormula()
+            "ts_formula" -> calcFormula()
+            else -> lookupMatrix() ?: lookupSlab() ?: calcFormula()
+        }
     }
 
     private fun recomputeRate() {
@@ -595,25 +727,18 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
         val fat = normalizeFatSnf(st.fatInput)
         val snf = normalizeFatSnf(st.snfInput)
         if (qty <= 0.0 || fat <= 0.0 || snf <= 0.0) {
-            _ui.value = st.copy(computedRate = 0.0, computedAmount = 0.0)
+            _ui.value = st.copy(computedRate = 0.0, computedAmount = 0.0, rateSourceLabel = "")
             return
         }
         viewModelScope.launch {
             val animal = st.matchedMember?.animalType ?: "Cow"
-            val matrixHit = dao.findMatrixRate(animal, fat, snf)
-            val rate = when {
-                matrixHit != null && matrixHit.ratePerLtr > 0 -> matrixHit.ratePerLtr
-                st.auth.rateMode == "ts_slab" -> {
-                    val slab = dao.findTsSlab(animal, fat + snf)
-                    slab?.tsRate ?: ((fat + snf) * st.auth.tsFactor)
-                }
-                else -> (fat + snf) * st.auth.tsFactor
-            }
+            val (rate, srcLbl) = resolveRateLocal(animal, fat, snf, st.auth)
             val inc = st.matchedMember?.incentivePerLtr ?: 0.0
-            val amt = qty * (rate + inc)
+            val amt = kotlin.math.round(qty * (rate + inc) * 100.0) / 100.0
             _ui.value = _ui.value.copy(
-                computedRate = kotlin.math.round(rate * 100.0) / 100.0,
-                computedAmount = kotlin.math.round(amt * 100.0) / 100.0
+                computedRate = rate,
+                computedAmount = amt,
+                rateSourceLabel = srcLbl
             )
         }
     }
@@ -638,12 +763,13 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
         val mobile = st.matchedMember?.mobileNo ?: ""
         val animal = st.matchedMember?.animalType ?: "Cow"
         val inc = st.matchedMember?.incentivePerLtr ?: 0.0
-        val rate = if (st.computedRate > 0) st.computedRate else ((fat + snf) * st.auth.tsFactor)
-        val gross = kotlin.math.round(qty * (rate + inc) * 100.0) / 100.0
         val nowTime = SimpleDateFormat("hh:mm a", Locale.US).format(Date())
         val uuid = UUID.randomUUID().toString()
 
         viewModelScope.launch {
+            val (resolvedRate, _) = resolveRateLocal(animal, fat, snf, st.auth)
+            val rate = if (resolvedRate > 0.0) resolvedRate else st.computedRate
+            val gross = kotlin.math.round(qty * (rate + inc) * 100.0) / 100.0
             val row = ProcurementQueueEntity(
                 clientUuid = uuid,
                 procDate = st.procDate,
@@ -671,12 +797,7 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
 
             val receiptText = buildReceiptText(st.auth.societyName, row)
             if (st.ttsEnabled && ttsReady) {
-                tts?.speak(
-                    "Code $code, ${"%.2f".format(Locale.US, qty)} litres, ${"%.0f".format(Locale.US, gross)} rupees",
-                    TextToSpeech.QUEUE_FLUSH,
-                    null,
-                    uuid
-                )
+                announceEntry(code, qty, gross, uuid)
             }
             if (st.printBill) {
                 onPrintRequested(st.auth.printerWidth, "Receipt #$code", receiptText)
@@ -687,12 +808,16 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
                 matchedMember = null,
                 memberRuleNote = "",
                 qtyLtrInput = "",
+                kgsInput = "",
                 fatInput = "",
                 snfInput = "",
                 lrInput = "0.0",
                 waterInput = "0.0",
                 computedRate = 0.0,
                 computedAmount = 0.0,
+                rateSourceLabel = "",
+                printBill = st.auth.autoPrintDefault,
+                sendSms = st.auth.autoSmsDefault,
                 canNo = nextCan,
                 lastReceiptText = receiptText,
                 syncTick = _ui.value.syncTick + 1

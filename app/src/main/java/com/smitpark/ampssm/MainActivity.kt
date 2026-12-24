@@ -533,7 +533,7 @@ class MainActivity : AppCompatActivity() {
         ws.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         ws.javaScriptCanOpenWindowsAutomatically = true
         ws.setSupportMultipleWindows(false)
-        ws.userAgentString = "${ws.userAgentString} AMPS-SM-Android/3.3.1"
+        ws.userAgentString = "${ws.userAgentString} AMPS-SM-Android/3.4.0"
 
         val cookieMgr = CookieManager.getInstance()
         cookieMgr.setAcceptCookie(true)
@@ -885,6 +885,10 @@ class MainActivity : AppCompatActivity() {
                 vm = nativeVm,
                 diagActions = diagBridge,
                 onOpenWebView = { setNativeMode(false) },
+                onOpenWebLogin = {
+                    setNativeMode(false)
+                    webView.loadUrl("${getBaseServerUrl()}/login")
+                },
                 onRequestBiometric = { showBiometricUnlock() },
                 onPrintReceipt = { w, title, text -> executeDirectThermalPrint(w, title, text) },
                 onExportBackup = {

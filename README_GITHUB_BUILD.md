@@ -1,9 +1,9 @@
-# AMPS-SM Android v3.3.1 (Role-Based UI Permissions + Full Native Business Rules)
+# AMPS-SM Android v3.4.0 (TS Slab Fix, KGS Toggle, Tamil/English Voice, Bottom Tabs, Native Demo Register)
 
-## What's New in v3.3.1 (Works Directly With ERP v2.2.8 — No Backend Redeploy Needed)
-- **Full Role-Based UI (RBAC):** Saves & refreshes `role`, `allowed_modules`, `can_add`, `can_edit`, and `can_delete` via `POST /api/mobile/token/refresh`; hides unauthorized tabs and Add/Edit/Delete buttons across Milk, Members, Advances, Cattle Feed, and Sync.
-- **Non-Destructive Room Migration (`v2 → v3`):** Adds `allowDuplicate` column without clearing unsynced offline entries.
-- **Milk Purchase Rules:** Auto-toggles `Print` & `SMS/WA` from each member's `bill_mode` / `want_bill`, checks duplicate shift entries locally & on server before saving, and warns on inactive producers.
-- **Cattle Feed Rules:** Live Free Scheme eligibility (`eligible_mem_codes`), `max_qty_per_member` issued quota tracking, low-stock warnings, and credit-limit check on paid issues.
-- **Advances Rules:** Live per-producer Advance balance, inactive-member alert, and `credit_limit` override dialog.
-- **5-Minute Inactivity Auto-Lock / Auto-Logout:** Configurable (`Off / 2m / 5m / 10m / 15m / 30m`) inside **BT Diag** with a 30s warning dialog; preserves offline Room queue.
+## What's New in v3.4.0 (Pairs with ERP v2.2.9)
+- **Fixed TS Slab Rate Calculation:** Strictly follows server `rate_mode` (`ts_slab`, `matrix_table`, `ts_formula`, `auto`) and computes `round(ts_sum * (ts_rate / 100.0), 2)` matching `app.py`, with live rate-source label (`TS Slab`, `Matrix`, `TS Formula`).
+- **Local Queue Sync on Delete:** Deleting a synced bill on server immediately clears its matching row from Room `procurement_queue`.
+- **KG Checkbox Toggle:** Syncs `show_kgs_default` & `kgs_factor` from ERP Settings; check `KG` to reveal bidirectional `KGS` input, uncheck to hide.
+- **Tamil & English Voice Readout:** Select `EN`, `தமிழ்`, or `EN+TA` right on Milk Purchase (or test inside **Diag**) with graceful fallback if the Tamil voice pack is missing.
+- **Bottom Navigation Bar:** Moved `Milk | Mem | Adv | Feed | Dash | Sync | Diag` to an ergonomic bottom bar directly above the hardware strip.
+- **Native 2-Day Demo Registration:** Built right into the Login screen (Form → WhatsApp OTP + Email Link verification → active credentials + `Open Demo in Web ERP`).

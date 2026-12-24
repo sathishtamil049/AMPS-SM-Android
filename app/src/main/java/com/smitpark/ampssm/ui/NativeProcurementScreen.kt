@@ -130,6 +130,7 @@ fun NativeProcurementScreen(
 
     val codeFocus = remember { FocusRequester() }
     val qtyFocus = remember { FocusRequester() }
+    val kgsFocus = remember { FocusRequester() }
     val fatFocus = remember { FocusRequester() }
     val snfFocus = remember { FocusRequester() }
 
@@ -273,6 +274,7 @@ fun NativeProcurementScreen(
                             api.deleteProcurement(id).onSuccess { j ->
                                 val m = j.optString("message", "Deleted bill $billNo")
                                 serverErr = false; serverMsg = m
+                                vm.removeSyncedQueueByServer(id, billNo)
                                 vm.notifyBanner(m, isError = false, title = "Milk Entry Deleted", pushSystem = true)
                                 loadServerShift()
                             }.onFailure {
@@ -473,39 +475,82 @@ fun NativeProcurementScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = ui.qtyLtrInput,
-                            onValueChange = vm::onQtyChanged,
-                            label = { Text("Litres (L)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                            keyboardActions = KeyboardActions(onNext = { fatFocus.requestFocus() }),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).focusRequester(qtyFocus)
-                        )
-                        OutlinedTextField(
-                            value = ui.fatInput,
-                            onValueChange = vm::onFatChanged,
-                            label = { Text("FAT %") },
-                            placeholder = { Text("45→4.5", fontSize = 11.sp) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                            keyboardActions = KeyboardActions(onNext = {
-                                vm.commitFatShorthand()
-                                snfFocus.requestFocus()
-                            }),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).focusRequester(fatFocus).onFocusChanged { if (!it.isFocused) vm.commitFatShorthand() }
-                        )
-                        OutlinedTextField(
-                            value = ui.snfInput,
-                            onValueChange = vm::onSnfChanged,
-                            label = { Text("SNF %") },
-                            placeholder = { Text("85→8.5", fontSize = 11.sp) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { attemptSave() }),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).focusRequester(snfFocus).onFocusChanged { if (!it.isFocused) vm.commitSnfShorthand() }
-                        )
+                    if (ui.showKgs) {
+                        val kFacLbl = "%.3f".format(Locale.US, ui.auth.kgsFactor.takeIf { it > 0 } ?: 1.030)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = ui.qtyLtrInput,
+                                onValueChange = vm::onQtyChanged,
+                                label = { Text("Litres (L)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { kgsFocus.requestFocus() }),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).focusRequester(qtyFocus)
+                            )
+                            OutlinedTextField(
+                                value = ui.kgsInput,
+                                onValueChange = vm::onKgsChanged,
+                                label = { Text("KGS (×$kFacLbl)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { fatFocus.requestFocus() }),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).focusRequester(kgsFocus)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = ui.fatInput,
+                                onValueChange = vm::onFatChanged,
+                                label = { Text("FAT %") },
+                                placeholder = { Text("45→4.5", fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { vm.commitFatShorthand(); snfFocus.requestFocus() }),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).focusRequester(fatFocus).onFocusChanged { if (!it.isFocused) vm.commitFatShorthand() }
+                            )
+                            OutlinedTextField(
+                                value = ui.snfInput,
+                                onValueChange = vm::onSnfChanged,
+                                label = { Text("SNF %") },
+                                placeholder = { Text("85→8.5", fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { attemptSave() }),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).focusRequester(snfFocus).onFocusChanged { if (!it.isFocused) vm.commitSnfShorthand() }
+                            )
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = ui.qtyLtrInput,
+                                onValueChange = vm::onQtyChanged,
+                                label = { Text("Litres (L)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { fatFocus.requestFocus() }),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).focusRequester(qtyFocus)
+                            )
+                            OutlinedTextField(
+                                value = ui.fatInput,
+                                onValueChange = vm::onFatChanged,
+                                label = { Text("FAT %") },
+                                placeholder = { Text("45→4.5", fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                                keyboardActions = KeyboardActions(onNext = { vm.commitFatShorthand(); snfFocus.requestFocus() }),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).focusRequester(fatFocus).onFocusChanged { if (!it.isFocused) vm.commitFatShorthand() }
+                            )
+                            OutlinedTextField(
+                                value = ui.snfInput,
+                                onValueChange = vm::onSnfChanged,
+                                label = { Text("SNF %") },
+                                placeholder = { Text("85→8.5", fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { attemptSave() }),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).focusRequester(snfFocus).onFocusChanged { if (!it.isFocused) vm.commitSnfShorthand() }
+                            )
+                        }
                     }
 
                     // CLR & Water % row (auto-filled by EKOMILK analyser or manual edit)
@@ -528,6 +573,7 @@ fun NativeProcurementScreen(
                         )
                         Column(modifier = Modifier.weight(0.75f), horizontalAlignment = Alignment.End) {
                             Text("Rate: ₹${"%.2f".format(Locale.US, ui.computedRate)}/L", fontWeight = FontWeight.Bold, color = AmpsTeal, fontSize = 12.sp)
+                            if (ui.rateSourceLabel.isNotBlank()) Text(ui.rateSourceLabel, color = AmpsMuted, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
                             Text("₹${"%.2f".format(Locale.US, ui.computedAmount)}", fontWeight = FontWeight.Black, fontSize = 18.sp, color = AmpsNavy)
                         }
                     }
@@ -550,10 +596,23 @@ fun NativeProcurementScreen(
                         }
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = ui.printBill, onCheckedChange = vm::togglePrint); Text("Print", fontSize = 12.sp, color = AmpsInk) }
-                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = ui.sendSms, onCheckedChange = vm::toggleSms); Text("SMS/WA", fontSize = 12.sp, color = AmpsInk) }
-                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = ui.ttsEnabled, onCheckedChange = vm::toggleTts); Text("Voice", fontSize = 12.sp, color = AmpsInk) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = ui.showKgs, onCheckedChange = vm::toggleShowKgs); Text("KG", fontSize = 11.5.sp, color = AmpsInk) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = ui.printBill, onCheckedChange = vm::togglePrint); Text("Print", fontSize = 11.5.sp, color = AmpsInk) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = ui.sendSms, onCheckedChange = vm::toggleSms); Text("SMS", fontSize = 11.5.sp, color = AmpsInk) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = ui.ttsEnabled, onCheckedChange = vm::toggleTts); Text("Voice", fontSize = 11.5.sp, color = AmpsInk) }
+                    }
+                    if (ui.ttsEnabled) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Voice Lang:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsMuted)
+                            listOf("english" to "EN", "tamil" to "தமிழ்", "both" to "EN+TA").forEach { (k, lbl) ->
+                                FilterChip(
+                                    selected = ui.voiceLang == k,
+                                    onClick = { vm.setVoiceLang(k) },
+                                    label = { Text(lbl, fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                                )
+                            }
+                        }
                     }
 
                     Button(

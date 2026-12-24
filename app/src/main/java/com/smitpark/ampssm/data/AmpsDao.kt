@@ -45,6 +45,21 @@ interface AmpsDao {
     )
     suspend fun findTsSlab(animal: String, ts: Double): CachedTsSlabEntity?
 
+    @Query(
+        "SELECT * FROM cached_rate_matrix WHERE ABS(fat - :fat) < 0.05 " +
+            "AND ABS(snf - :snf) < 0.05 ORDER BY id DESC LIMIT 1"
+    )
+    suspend fun findMatrixRateAnyAnimal(fat: Double, snf: Double): CachedRateMatrixEntity?
+
+    @Query(
+        "SELECT * FROM cached_ts_slabs WHERE :ts >= fromTs AND :ts <= toTs " +
+            "ORDER BY id DESC LIMIT 1"
+    )
+    suspend fun findTsSlabAnyAnimal(ts: Double): CachedTsSlabEntity?
+
+    @Query("DELETE FROM procurement_queue WHERE (:serverId > 0 AND serverId = :serverId) OR (:billNo != '' AND serverBillNo = :billNo)")
+    suspend fun deleteByServerRef(serverId: Long, billNo: String)
+
     @Query("SELECT * FROM procurement_queue WHERE procDate = :date AND (:shift = '' OR shift = :shift) ORDER BY localId DESC")
     fun observeShiftQueue(date: String, shift: String): Flow<List<ProcurementQueueEntity>>
 
