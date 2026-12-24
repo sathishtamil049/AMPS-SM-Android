@@ -84,6 +84,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btPrinter: BluetoothThermalPrinter
     private lateinit var printQueue: PrintQueueManager
     private lateinit var nativeOverlay: ComposeView
+    private var printWebView: WebView? = null
     private val nativeVm: NativeProcurementViewModel by viewModels()
     @Volatile private var currentWebUrl: String = ""
     private var lastTouchTrackMs: Long = 0L
@@ -176,6 +177,16 @@ class MainActivity : AppCompatActivity() {
         // Wire Native / Web ERP Mode Switch + Hardware Bar
         chipModeToggle.setOnClickListener {
             val currentlyNative = (nativeOverlay.visibility == View.VISIBLE)
+            if (currentlyNative && nativeVm.ui.value.isLoggedIn && !nativeVm.ui.value.isLocked &&
+                nativeVm.ui.value.activeHubTab == "purchase"
+            ) {
+                val hwWarn = nativeVm.ui.value.leaveGuardHwWarn &&
+                    (isAnySerialConnected("scale") || isAnySerialConnected("analyser"))
+                if (nativeVm.hasProcUnsavedInputs() || nativeVm.pendingCount.value > 0 || hwWarn) {
+                    nativeVm.requestLeaveToWeb()
+                    return@setOnClickListener
+                }
+            }
             setNativeMode(!currentlyNative)
         }
         val startNative = (prefs.getString("ui_mode", "native") != "web")
@@ -209,6 +220,9 @@ class MainActivity : AppCompatActivity() {
         swipeRefresh.setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }
         swipeRefresh.setOnRefreshListener { webView.reload() }
         loadProcurementHome()
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            tryAutoConnectDefaultHardware()
+        }, 1500L)
     }
 
     private fun getBaseServerUrl(): String {
@@ -533,7 +547,7 @@ class MainActivity : AppCompatActivity() {
         ws.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         ws.javaScriptCanOpenWindowsAutomatically = true
         ws.setSupportMultipleWindows(false)
-        ws.userAgentString = "${ws.userAgentString} AMPS-SM-Android/3.4.0"
+        ws.userAgentString = "${ws.userAgentString} AMPS-SM-Android/3.5.0"
 
         val cookieMgr = CookieManager.getInstance()
         cookieMgr.setAcceptCookie(true)
@@ -769,6 +783,59 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun printHtmlA4(jobTitle: String, htmlContent: String) {
+        runOnUiThread {
+            try {
+                val wv = WebView(this)
+                wv.settings.javaScriptEnabled = false
+                wv.settings.loadWithOverviewMode = true
+                wv.settings.useWideViewPort = true
+                wv.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        val pm = getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+                        val safeTitle = jobTitle.ifBlank { "AMPS-SM A4 Report" }
+                        val adapter = wv.createPrintDocumentAdapter(safeTitle)
+                        val attrs = PrintAttributes.Builder()
+                            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                            .build()
+                        pm.print(safeTitle, adapter, attrs)
+                    }
+                }
+                printWebView = wv
+                wv.loadDataWithBaseURL(getBaseServerUrl(), htmlContent, "text/html", "UTF-8", null)
+            } catch (e: Exception) {
+                Toast.makeText(this, "PDF Print error: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun tryAutoConnectDefaultHardware() {
+        if (!prefs.getBoolean("native_hw_autoconnect", false)) return
+        connectDefaultTargetForKind("scale", 9600)
+        connectDefaultTargetForKind("analyser", 2400)
+    }
+
+    private fun connectDefaultTargetForKind(kind: String, baud: Int) {
+        if (isAnySerialConnected(kind)) return
+        val key = if (kind == "scale") "default_scale_target" else "default_analyser_target"
+        val target = prefs.getString(key, "") ?: ""
+        if (target.isBlank()) return
+        try {
+            when {
+                target.startsWith("BT:") -> {
+                    val mac = target.removePrefix("BT:").trim()
+                    if (mac.isNotBlank()) btSerial.connect(kind, mac)
+                }
+                target.startsWith("USBID:") -> {
+                    val id = target.removePrefix("USBID:").toIntOrNull()
+                    val opt = if (id != null) usbSerial.listDevices().firstOrNull { it.deviceId == id } else null
+                    if (opt != null) usbSerial.connect(kind, opt.driver, baud)
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
     private fun showServerUrlDialog() {
         val input = EditText(this).apply {
             setText(getBaseServerUrl())
@@ -878,6 +945,25 @@ class MainActivity : AppCompatActivity() {
                 printQueue.clearPending()
                 runOnUiThread { updatePrinterChipLabel() }
             }
+            override fun isKindConnected(kind: String): Boolean = isAnySerialConnected(kind)
+            override fun getDefaultScaleTarget(): String = prefs.getString("default_scale_target", "") ?: ""
+            override fun getDefaultScaleLabel(): String = prefs.getString("default_scale_label", "") ?: ""
+            override fun setDefaultScale(target: String, label: String) {
+                prefs.edit().putString("default_scale_target", target).putString("default_scale_label", label).apply()
+            }
+            override fun getDefaultAnalyserTarget(): String = prefs.getString("default_analyser_target", "") ?: ""
+            override fun getDefaultAnalyserLabel(): String = prefs.getString("default_analyser_label", "") ?: ""
+            override fun setDefaultAnalyser(target: String, label: String) {
+                prefs.edit().putString("default_analyser_target", target).putString("default_analyser_label", label).apply()
+            }
+            override fun getAutoConnectHw(): Boolean = prefs.getBoolean("native_hw_autoconnect", false)
+            override fun setAutoConnectHw(enabled: Boolean) {
+                prefs.edit().putBoolean("native_hw_autoconnect", enabled).apply()
+            }
+            override fun connectDefaultHardware() {
+                connectDefaultTargetForKind("scale", 9600)
+                connectDefaultTargetForKind("analyser", 2400)
+            }
         }
 
         nativeOverlay.setContent {
@@ -891,6 +977,7 @@ class MainActivity : AppCompatActivity() {
                 },
                 onRequestBiometric = { showBiometricUnlock() },
                 onPrintReceipt = { w, title, text -> executeDirectThermalPrint(w, title, text) },
+                onPrintHtmlA4 = { title, html -> printHtmlA4(title, html) },
                 onExportBackup = {
                     nativeVm.exportOfflineBackupJson { path ->
                         runOnUiThread {
@@ -930,6 +1017,8 @@ class MainActivity : AppCompatActivity() {
         HardwareBridgeService.stop(this)
         usbSerial.unregister()
         btSerial.disconnectAll()
+        printWebView?.destroy()
+        printWebView = null
         super.onDestroy()
     }
 

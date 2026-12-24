@@ -346,7 +346,7 @@ fun NativeFieldHubScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(ui.auth.societyName, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("${ui.auth.fullName.ifBlank { ui.auth.username }} • v3.5.0", color = AmpsMint, fontSize = 10.5.sp, maxLines = 1)
+                        Text("${ui.auth.fullName.ifBlank { ui.auth.username }} • v3.5.1", color = AmpsMint, fontSize = 10.5.sp, maxLines = 1)
                         if (ui.auth.role.isNotBlank()) {
                             Box(
                                 modifier = Modifier.clip(RoundedCornerShape(4.dp))

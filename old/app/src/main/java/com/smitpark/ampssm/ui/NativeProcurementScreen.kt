@@ -141,6 +141,10 @@ fun NativeProcurementScreen(
     var searchTxt by remember { mutableStateOf("") }
     var shiftBills by remember { mutableStateOf(0) }
     var shiftLtr by remember { mutableStateOf(0.0) }
+    var shiftAvgFat by remember { mutableStateOf(0.0) }
+    var shiftAvgSnf by remember { mutableStateOf(0.0) }
+    var shiftAvgRate by remember { mutableStateOf(0.0) }
+    var shiftCans by remember { mutableStateOf(0) }
     var shiftAmt by remember { mutableStateOf(0.0) }
     var serverMsg by remember { mutableStateOf("") }
     var serverErr by remember { mutableStateOf(false) }
@@ -157,7 +161,15 @@ fun NativeProcurementScreen(
                 val st = root.optJSONObject("stats") ?: JSONObject()
                 shiftBills = st.optInt("bills", 0)
                 shiftLtr = st.optDouble("ltr", 0.0)
+                shiftAvgFat = st.optDouble("avg_fat", 0.0)
+                shiftAvgSnf = st.optDouble("avg_snf", 0.0)
+                shiftAvgRate = st.optDouble("avg_rate", 0.0)
+                shiftCans = root.optInt("total_cans", 0)
                 shiftAmt = st.optDouble("amt", 0.0)
+                val nextCanSrv = root.optString("next_can", "")
+                if (nextCanSrv.isNotBlank() && searchTxt.isBlank() && filterDate == ui.procDate) {
+                    vm.setCanNoFromServer(nextCanSrv)
+                }
                 val arr = root.optJSONArray("entries") ?: JSONArray()
                 serverEntries = List(arr.length()) { arr.getJSONObject(it) }
                 if (serverErr) { serverErr = false; serverMsg = "" }
@@ -378,33 +390,38 @@ fun NativeProcurementScreen(
         modifier = Modifier.fillMaxSize().background(AmpsBg).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Shift Summary Strip
+        // Shift KPI Cards (Bills, Litres, Avg FAT, Avg SNF, Avg Rate, Amount)
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = AmpsNavy), shape = RoundedCornerShape(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            "SHIFT SUMMARY • ${filterDate.uppercase(Locale.US)} (${filterShift.ifEmpty { "ALL" }})",
-                            color = AmpsMint,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.5.sp
-                        )
-                        Text(
-                            "$shiftBills bills  •  ${"%.2f".format(Locale.US, shiftLtr)} L  •  ₹${"%.2f".format(Locale.US, shiftAmt)}",
-                            color = Color.White,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 14.sp
-                        )
-                    }
-                    if (pendingCnt > 0) {
-                        Card(colors = CardDefaults.cardColors(containerColor = AmpsWarn), shape = RoundedCornerShape(999.dp)) {
-                            Text("$pendingCnt pending", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "SHIFT KPI • ${filterDate.uppercase(Locale.US)} (${filterShift.ifEmpty { "ALL" }}) • T.Can: $shiftCans",
+                        color = AmpsNavy,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 10.5.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (pendingCnt > 0) {
+                            Card(colors = CardDefaults.cardColors(containerColor = AmpsWarn), shape = RoundedCornerShape(999.dp)) {
+                                Text("Queue $pendingCnt", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                            }
+                        }
+                        if (vm.hasProcUnsavedInputs() || pendingCnt > 0) {
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFE0F2FE)), shape = RoundedCornerShape(999.dp)) {
+                                Text("🛡️ Guard", color = AmpsNavy, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                            }
                         }
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                    ProcKpiCard("BILLS", "$shiftBills", AmpsNavy, Modifier.weight(1f))
+                    ProcKpiCard("LITRES", "${"%.2f".format(Locale.US, shiftLtr)} L", AmpsTeal, Modifier.weight(1f))
+                    ProcKpiCard("AMOUNT", "₹${"%.2f".format(Locale.US, shiftAmt)}", AmpsSuccess, Modifier.weight(1.25f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                    ProcKpiCard("AVG FAT", "%.2f%%".format(Locale.US, shiftAvgFat), Color(0xFF0369A1), Modifier.weight(1f))
+                    ProcKpiCard("AVG SNF", "%.2f%%".format(Locale.US, shiftAvgSnf), Color(0xFF7C3AED), Modifier.weight(1f))
+                    ProcKpiCard("AVG RATE", "₹${"%.2f".format(Locale.US, shiftAvgRate)}/L", AmpsWarn, Modifier.weight(1.25f))
                 }
             }
         }
@@ -747,5 +764,15 @@ fun NativeProcurementScreen(
             }
         }
         item { Spacer(Modifier.height(10.dp)) }
+    }
+}
+
+@Composable
+private fun ProcKpiCard(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(10.dp), modifier = modifier) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = AmpsMuted)
+            Text(value, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = accent, maxLines = 1)
+        }
     }
 }

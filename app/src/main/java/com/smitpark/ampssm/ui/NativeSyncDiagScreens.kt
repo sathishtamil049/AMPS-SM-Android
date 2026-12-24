@@ -1,6 +1,8 @@
 package com.smitpark.ampssm.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -66,6 +68,16 @@ interface HardwareDiagActions {
     fun getPendingPrintJobsJson(): String
     fun reprintNext()
     fun clearPrintQueue()
+    fun isKindConnected(kind: String): Boolean
+    fun getDefaultScaleTarget(): String
+    fun getDefaultScaleLabel(): String
+    fun setDefaultScale(target: String, label: String)
+    fun getDefaultAnalyserTarget(): String
+    fun getDefaultAnalyserLabel(): String
+    fun setDefaultAnalyser(target: String, label: String)
+    fun getAutoConnectHw(): Boolean
+    fun setAutoConnectHw(enabled: Boolean)
+    fun connectDefaultHardware()
 }
 
 @Composable
@@ -199,6 +211,9 @@ fun NativeDiagnosticsScreen(
     var txKind by remember { mutableStateOf("scale") }
     var txCmd by remember { mutableStateOf("T") }
     var serverPing by remember { mutableStateOf("Tap Ping to test") }
+    var defScaleLbl by remember { mutableStateOf(actions.getDefaultScaleLabel()) }
+    var defAnalLbl by remember { mutableStateOf(actions.getDefaultAnalyserLabel()) }
+    var autoConn by remember { mutableStateOf(actions.getAutoConnectHw()) }
     var urlDraft by remember(ui.serverUrl) { mutableStateOf(ui.serverUrl) }
     var pinDraft by remember { mutableStateOf("") }
 
@@ -209,6 +224,9 @@ fun NativeDiagnosticsScreen(
         usbList = actions.listUsbDevices()
         printerName = actions.getSavedPrinterName()
         printMode = actions.getPrintMode()
+        defScaleLbl = actions.getDefaultScaleLabel()
+        defAnalLbl = actions.getDefaultAnalyserLabel()
+        autoConn = actions.getAutoConnectHw()
         try {
             val arr = JSONArray(actions.getPendingPrintJobsJson())
             printQ = List(arr.length()) { i ->
@@ -255,16 +273,55 @@ fun NativeDiagnosticsScreen(
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Default Devices & Auto-Connect", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 14.sp)
+                    Text("Default Scale: ${defScaleLbl.ifBlank { "Not set" }}", fontSize = 11.5.sp, color = AmpsInk)
+                    Text("Default Analyser: ${defAnalLbl.ifBlank { "Not set" }}", fontSize = 11.5.sp, color = AmpsInk)
+                    Text("Default Printer: ${printerName.ifBlank { "Not set" }}", fontSize = 11.5.sp, color = AmpsInk)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        FilterChip(
+                            selected = autoConn,
+                            onClick = { autoConn = !autoConn; actions.setAutoConnectHw(autoConn) },
+                            label = { Text(if (autoConn) "✓ Auto-Connect ON" else "Auto-Connect OFF", fontSize = 10.5.sp) }
+                        )
+                        FilterChip(
+                            selected = ui.leaveGuardHwWarn,
+                            onClick = { vm.setLeaveGuardHwWarn(!ui.leaveGuardHwWarn) },
+                            label = { Text(if (ui.leaveGuardHwWarn) "🛡️ HW Guard ON" else "HW Guard OFF", fontSize = 10.5.sp) }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { actions.connectDefaultHardware(); vm.appendSerialLog("HW", "Connecting saved default devices...") },
+                            colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Connect Defaults", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        OutlinedButton(
+                            onClick = {
+                                actions.setDefaultScale("", ""); actions.setDefaultAnalyser("", "")
+                                refreshAll()
+                            },
+                            modifier = Modifier.weight(0.8f)
+                        ) { Text("Clear Defaults", fontSize = 10.5.sp) }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Paired Bluetooth Devices (${pairedBt.size})", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 14.sp)
                     if (pairedBt.isEmpty()) Text("No paired BT devices found. Pair Pi 3B+ / printer in Android Bluetooth settings.", fontSize = 12.sp, color = AmpsMuted)
                     pairedBt.forEach { d ->
                         Card(colors = CardDefaults.cardColors(containerColor = AmpsSurfaceAlt), shape = RoundedCornerShape(8.dp)) {
                             Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("${d.name}  (${d.address})", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AmpsInk)
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(onClick = { actions.connectBt("scale", d.address); vm.appendSerialLog("BT", "Connecting Scale → ${d.name}") }) { Text("→ Scale", fontSize = 11.sp) }
-                                    TextButton(onClick = { actions.connectBt("analyser", d.address); vm.appendSerialLog("BT", "Connecting Analyser → ${d.name}") }) { Text("→ Analyser", fontSize = 11.sp) }
-                                    TextButton(onClick = { actions.savePrinter(d.address, d.name); refreshAll() }) { Text("→ Printer", fontSize = 11.sp, color = AmpsTeal) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                    TextButton(onClick = { actions.connectBt("scale", d.address); vm.appendSerialLog("BT", "Connecting Scale → ${d.name}") }) { Text("→Scale", fontSize = 10.5.sp) }
+                                    TextButton(onClick = { actions.connectBt("analyser", d.address); vm.appendSerialLog("BT", "Connecting Analyser → ${d.name}") }) { Text("→Anal.", fontSize = 10.5.sp) }
+                                    TextButton(onClick = { actions.savePrinter(d.address, d.name); refreshAll() }) { Text("→Printer", fontSize = 10.5.sp, color = AmpsTeal) }
+                                    TextButton(onClick = { actions.setDefaultScale("BT:${d.address}", "BT ${d.name}"); refreshAll() }) { Text("★Def Scale", fontSize = 10.5.sp, color = Color(0xFF4F46E5)) }
+                                    TextButton(onClick = { actions.setDefaultAnalyser("BT:${d.address}", "BT ${d.name}"); refreshAll() }) { Text("★Def Anal.", fontSize = 10.5.sp, color = Color(0xFF7C3AED)) }
                                 }
                             }
                         }
@@ -282,9 +339,11 @@ fun NativeDiagnosticsScreen(
                         Card(colors = CardDefaults.cardColors(containerColor = AmpsSurfaceAlt), shape = RoundedCornerShape(8.dp)) {
                             Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(u.label, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AmpsInk)
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    TextButton(onClick = { actions.connectUsb("scale", u.deviceId, 9600) }) { Text("Scale (9600)", fontSize = 11.sp) }
-                                    TextButton(onClick = { actions.connectUsb("analyser", u.deviceId, 2400) }) { Text("Analyser (2400)", fontSize = 11.sp) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                    TextButton(onClick = { actions.connectUsb("scale", u.deviceId, 9600) }) { Text("Scale (9600)", fontSize = 10.5.sp) }
+                                    TextButton(onClick = { actions.connectUsb("analyser", u.deviceId, 2400) }) { Text("Anal. (2400)", fontSize = 10.5.sp) }
+                                    TextButton(onClick = { actions.setDefaultScale("USBID:${u.deviceId}", u.label); refreshAll() }) { Text("★Def Scale", fontSize = 10.5.sp, color = Color(0xFF4F46E5)) }
+                                    TextButton(onClick = { actions.setDefaultAnalyser("USBID:${u.deviceId}", u.label); refreshAll() }) { Text("★Def Anal.", fontSize = 10.5.sp, color = Color(0xFF7C3AED)) }
                                 }
                             }
                         }

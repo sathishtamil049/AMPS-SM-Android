@@ -1,0 +1,506 @@
+package com.smitpark.ampssm.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.smitpark.ampssm.data.MobileApiClient
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+@Composable
+fun NativeRateChartScreen(vm: NativeProcurementViewModel) {
+    val ctx = LocalContext.current
+    val api = remember { MobileApiClient(ctx) }
+    val scope = rememberCoroutineScope()
+    val ui by vm.ui.collectAsState()
+
+    val canManage = ui.auth.canAccessModule("rate_chart")
+    val canEditMode = canManage && ui.auth.canEditRecord
+    val canAddSlab = canManage && ui.auth.canAddRecord
+    val canDelSlab = canManage && ui.auth.canDeleteRecord
+
+    var rateMode by remember { mutableStateOf(ui.auth.rateMode) }
+    var tsFactor by remember { mutableStateOf("%.2f".format(Locale.US, ui.auth.tsFactor)) }
+    var slabs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var matrix by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var matrixTotal by remember { mutableIntStateOf(0) }
+
+    var matAnimal by remember { mutableStateOf("all") }
+    var matFat by remember { mutableStateOf("") }
+    var matSnf by remember { mutableStateOf("") }
+
+    var sAnimal by remember { mutableStateOf("Cow") }
+    var sFrom by remember { mutableStateOf("") }
+    var sTo by remember { mutableStateOf("") }
+    var sRate by remember { mutableStateOf("") }
+
+    var calcAnimal by remember { mutableStateOf("Cow") }
+    var calcFat by remember { mutableStateOf("4.0") }
+    var calcSnf by remember { mutableStateOf("8.0") }
+    var calcResult by remember { mutableStateOf("") }
+
+    var msg by remember { mutableStateOf("") }
+    var isErr by remember { mutableStateOf(false) }
+    var confirmDelSlab by remember { mutableStateOf<JSONObject?>(null) }
+
+    fun loadChart() {
+        scope.launch {
+            api.fetchRateChart(matAnimal, matFat.trim(), matSnf.trim()).onSuccess { root ->
+                rateMode = root.optString("rate_mode", rateMode)
+                tsFactor = "%.2f".format(Locale.US, root.optDouble("default_ts_factor", 3.40))
+                matrixTotal = root.optInt("matrix_total", 0)
+                val sArr = root.optJSONArray("ts_slabs") ?: JSONArray()
+                slabs = List(sArr.length()) { sArr.getJSONObject(it) }
+                val mArr = root.optJSONArray("matrix") ?: JSONArray()
+                matrix = List(mArr.length()) { mArr.getJSONObject(it) }
+                if (isErr) { isErr = false; msg = "" }
+            }.onFailure { isErr = true; msg = it.message ?: "Failed to load rate chart" }
+        }
+    }
+
+    LaunchedEffect(Unit) { loadChart() }
+
+    confirmDelSlab?.let { sl ->
+        val sid = sl.optLong("id", 0L)
+        AlertDialog(
+            onDismissRequest = { confirmDelSlab = null },
+            containerColor = Color.White,
+            title = { Text("Delete TS Slab?", fontWeight = FontWeight.Bold, color = AmpsDanger) },
+            text = { Text("Delete ${sl.optString("animal_type")} TS ${sl.optDouble("from_ts")}–${sl.optDouble("to_ts")} (Rate ${sl.optDouble("ts_rate")})?", color = AmpsInk) },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AmpsDanger),
+                    onClick = {
+                        confirmDelSlab = null
+                        scope.launch {
+                            api.postRateChartAction(JSONObject().put("action", "delete_slab").put("id", sid)).onSuccess { j ->
+                                isErr = false; msg = j.optString("message", "Deleted slab.")
+                                vm.refreshCatalogOnly()
+                                loadChart()
+                            }.onFailure { isErr = true; msg = it.message ?: "Delete failed" }
+                        }
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelSlab = null }) { Text("Cancel") } }
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(AmpsBg).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column {
+                            Text("Rate Chart & TS Slabs", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 15.5.sp)
+                            Text("Slabs: ${slabs.size} • Matrix rows: $matrixTotal", fontSize = 11.5.sp, color = AmpsMuted)
+                        }
+                        OutlinedButton(onClick = { loadChart() }) { Text("Refresh", fontSize = 11.sp, color = AmpsNavy) }
+                    }
+                    Text("Active Mode: ${rateMode.uppercase(Locale.US)} • Fallback TS Factor: $tsFactor", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AmpsTeal)
+
+                    if (canEditMode) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            listOf("ts_slab" to "TS Slab", "matrix_table" to "Matrix", "ts_formula" to "TS Formula", "auto" to "Auto").forEach { (k, lbl) ->
+                                FilterChip(selected = rateMode == k, onClick = { rateMode = k }, label = { Text(lbl, fontSize = 11.sp) })
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = tsFactor,
+                                onValueChange = { tsFactor = it },
+                                label = { Text("Fallback TS Factor") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = {
+                                    val tf = tsFactor.toDoubleOrNull() ?: 3.40
+                                    scope.launch {
+                                        val body = JSONObject()
+                                            .put("action", "save_settings")
+                                            .put("rate_mode", rateMode)
+                                            .put("default_ts_factor", tf)
+                                        api.postRateChartAction(body).onSuccess { j ->
+                                            val m = j.optString("message", "Saved rate mode.")
+                                            isErr = false; msg = m
+                                            vm.notifyBanner(m, isError = false, title = "Rate Mode Updated", pushSystem = true)
+                                            vm.refreshCatalogOnly()
+                                        }.onFailure { isErr = true; msg = it.message ?: "Save failed" }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
+                                modifier = Modifier.height(52.dp)
+                            ) { Text("Save Mode", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    } else {
+                        Text("View-only access (Rate Chart edit requires role right).", fontSize = 11.sp, color = AmpsMuted)
+                    }
+
+                    if (msg.isNotBlank()) {
+                        Text(msg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isErr) AmpsDanger else AmpsSuccess)
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Quick Rate Tester", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Cow", "Buffalo").forEach { a ->
+                            FilterChip(selected = calcAnimal == a, onClick = { calcAnimal = a }, label = { Text(a, fontSize = 11.sp) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(value = calcFat, onValueChange = { calcFat = it }, label = { Text("FAT") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = calcSnf, onValueChange = { calcSnf = it }, label = { Text("SNF") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        Button(
+                            onClick = {
+                                val f = vm.normalizeFatSnf(calcFat)
+                                val s = vm.normalizeFatSnf(calcSnf)
+                                val ts = kotlin.math.round((f + s) * 100.0) / 100.0
+                                if (f <= 0 || s <= 0) {
+                                    calcResult = "Enter valid FAT & SNF"
+                                } else {
+                                    val hitSlab = slabs.firstOrNull {
+                                        it.optString("animal_type").equals(calcAnimal, true) && ts >= it.optDouble("from_ts") && ts <= it.optDouble("to_ts")
+                                    } ?: slabs.firstOrNull { ts >= it.optDouble("from_ts") && ts <= it.optDouble("to_ts") }
+                                    val hitMat = matrix.firstOrNull {
+                                        it.optString("animal_type").equals(calcAnimal, true) &&
+                                            kotlin.math.abs(it.optDouble("fat") - f) < 0.05 &&
+                                            kotlin.math.abs(it.optDouble("snf") - s) < 0.05
+                                    }
+                                    val tf = tsFactor.toDoubleOrNull() ?: 3.40
+                                    val slabStr = if (hitSlab != null) {
+                                        val r = kotlin.math.round(ts * (hitSlab.optDouble("ts_rate") / 100.0) * 100.0) / 100.0
+                                        "TS Slab (${hitSlab.optDouble("ts_rate")}): ₹${"%.2f".format(Locale.US, r)}/L"
+                                    } else "TS Slab: none"
+                                    val matStr = if (hitMat != null) "Matrix: ₹${"%.2f".format(Locale.US, hitMat.optDouble("rate_per_ltr"))}/L" else "Matrix: not in preview"
+                                    val formR = kotlin.math.round(ts * tf * 100.0) / 100.0
+                                    calcResult = "TS=${"%.2f".format(Locale.US, ts)}  •  $slabStr  •  $matStr  •  Formula: ₹${"%.2f".format(Locale.US, formR)}/L"
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AmpsNavy),
+                            modifier = Modifier.height(52.dp)
+                        ) { Text("Test", fontSize = 12.sp) }
+                    }
+                    if (calcResult.isNotBlank()) {
+                        Card(colors = CardDefaults.cardColors(containerColor = AmpsSurfaceAlt), shape = RoundedCornerShape(8.dp)) {
+                            Text(calcResult, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmpsTeal, modifier = Modifier.padding(9.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("TS Slabs (${slabs.size})", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 14.sp)
+                    if (canAddSlab) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("Cow", "Buffalo").forEach { a ->
+                                FilterChip(selected = sAnimal == a, onClick = { sAnimal = a }, label = { Text(a, fontSize = 10.5.sp) })
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(value = sFrom, onValueChange = { sFrom = it }, label = { Text("From TS") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = sTo, onValueChange = { sTo = it }, label = { Text("To TS") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = sRate, onValueChange = { sRate = it }, label = { Text("TS Rate") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        }
+                        Button(
+                            onClick = {
+                                val f = sFrom.toDoubleOrNull() ?: 0.0
+                                val t = sTo.toDoubleOrNull() ?: 0.0
+                                val r = sRate.toDoubleOrNull() ?: 0.0
+                                scope.launch {
+                                    val body = JSONObject().put("action", "add_slab").put("animal_type", sAnimal).put("from_ts", f).put("to_ts", t).put("ts_rate", r)
+                                    api.postRateChartAction(body).onSuccess { j ->
+                                        isErr = false; msg = j.optString("message", "Added TS slab.")
+                                        sFrom = ""; sTo = ""; sRate = ""
+                                        vm.refreshCatalogOnly(); loadChart()
+                                    }.onFailure { isErr = true; msg = it.message ?: "Add failed" }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("+ Add TS Slab", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                    }
+                    if (slabs.isEmpty()) Text("No TS Slabs configured.", fontSize = 12.sp, color = AmpsMuted)
+                    slabs.forEach { sl ->
+                        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${sl.optString("animal_type")}  |  TS ${"%.2f".format(Locale.US, sl.optDouble("from_ts"))} – ${"%.2f".format(Locale.US, sl.optDouble("to_ts"))}  →  ₹${"%.2f".format(Locale.US, sl.optDouble("ts_rate"))}/100 TS",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AmpsInk,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (canDelSlab) {
+                                TextButton(onClick = { confirmDelSlab = sl }) { Text("Del", color = AmpsDanger, fontSize = 11.sp) }
+                            }
+                        }
+                        HorizontalDivider(color = Color(0xFFE2E8F0))
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Matrix Chart Preview (${matrix.size} shown / $matrixTotal total)", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 14.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("all" to "All", "Cow" to "Cow", "Buffalo" to "Buffalo").forEach { (k, lbl) ->
+                            FilterChip(selected = matAnimal == k, onClick = { matAnimal = k; loadChart() }, label = { Text(lbl, fontSize = 10.5.sp) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(value = matFat, onValueChange = { matFat = it }, label = { Text("FAT") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = matSnf, onValueChange = { matSnf = it }, label = { Text("SNF") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                        Button(onClick = { loadChart() }, colors = ButtonDefaults.buttonColors(containerColor = AmpsNavy), modifier = Modifier.height(52.dp)) { Text("Filter", fontSize = 11.5.sp) }
+                    }
+                }
+            }
+        }
+
+        items(matrix.take(80)) { r ->
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(10.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("${r.optString("animal_type")} • FAT ${"%.1f".format(Locale.US, r.optDouble("fat"))} • SNF ${"%.1f".format(Locale.US, r.optDouble("snf"))}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AmpsInk)
+                    Text("₹${"%.2f".format(Locale.US, r.optDouble("rate_per_ltr"))}/L", fontSize = 12.5.sp, fontWeight = FontWeight.Black, color = AmpsTeal)
+                }
+            }
+        }
+        item { Spacer(Modifier.height(10.dp)) }
+    }
+}
+
+@Composable
+fun NativeSmsLogsScreen(vm: NativeProcurementViewModel) {
+    val ctx = LocalContext.current
+    val api = remember { MobileApiClient(ctx) }
+    val scope = rememberCoroutineScope()
+    val ui by vm.ui.collectAsState()
+
+    val canResend = ui.auth.isAdmin || ui.auth.canAddRecord || ui.auth.canEditRecord
+    var statusFlt by remember { mutableStateOf("all") }
+    var search by remember { mutableStateOf("") }
+    var counts by remember { mutableStateOf(JSONObject()) }
+    var logs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var provInfo by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf("") }
+    var isErr by remember { mutableStateOf(false) }
+    var confirmBatchResend by remember { mutableStateOf(false) }
+
+    fun load() {
+        scope.launch {
+            api.fetchSmsLogs(statusFlt, search).onSuccess { root ->
+                counts = root.optJSONObject("counts") ?: JSONObject()
+                val pObj = root.optJSONObject("providers") ?: JSONObject()
+                provInfo = buildList {
+                    if (pObj.optBoolean("mpwa_ready")) add("MPWA OK")
+                    if (pObj.optBoolean("twilio_sms_ready")) add("Twilio SMS OK")
+                    if (pObj.optBoolean("twilio_wa_ready")) add("Twilio WA OK")
+                    if (pObj.optBoolean("fast2sms_ready")) add("Fast2SMS OK")
+                }.joinToString(" • ").ifBlank { "Check provider config in Web Settings 5F" }
+                val arr = root.optJSONArray("logs") ?: JSONArray()
+                logs = List(arr.length()) { arr.getJSONObject(it) }
+                if (isErr) { isErr = false; msg = "" }
+            }.onFailure { isErr = true; msg = it.message ?: "Failed to load SMS/WA logs" }
+        }
+    }
+
+    LaunchedEffect(statusFlt) { load() }
+
+    if (confirmBatchResend) {
+        AlertDialog(
+            onDismissRequest = { confirmBatchResend = false },
+            containerColor = Color.White,
+            title = { Text("Resend Failed Messages?", fontWeight = FontWeight.Bold, color = AmpsNavy) },
+            text = { Text("Retry up to 25 failed SMS/WhatsApp logs now? Redacted OTP messages are automatically skipped.", color = AmpsInk) },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
+                    onClick = {
+                        confirmBatchResend = false
+                        scope.launch {
+                            api.resendFailedSmsLogs().onSuccess { j ->
+                                val m = j.optString("message", "Batch resend done.")
+                                isErr = false; msg = m
+                                vm.notifyBanner(m, isError = false, title = "SMS Batch Resend", pushSystem = true)
+                                load()
+                            }.onFailure { isErr = true; msg = it.message ?: "Batch resend failed" }
+                        }
+                    }
+                ) { Text("Resend Failed") }
+            },
+            dismissButton = { TextButton(onClick = { confirmBatchResend = false }) { Text("Cancel") } }
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(AmpsBg).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("SMS / WhatsApp Logs", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 15.5.sp)
+                            if (provInfo.isNotBlank()) Text(provInfo, fontSize = 10.5.sp, color = AmpsTeal, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(onClick = { load() }) { Text("Refresh", fontSize = 11.sp, color = AmpsNavy) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                        SmsKpi("TOTAL", "${counts.optInt("total")}", AmpsNavy, Modifier.weight(1f))
+                        SmsKpi("SENT", "${counts.optInt("sent")}", AmpsSuccess, Modifier.weight(1f))
+                        SmsKpi("FAILED", "${counts.optInt("failed")}", AmpsDanger, Modifier.weight(1f))
+                        SmsKpi("LOGGED", "${counts.optInt("logged")}", AmpsWarn, Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            label = { Text("Search mobile, code, text") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { load() }),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(onClick = { load() }, colors = ButtonDefaults.buttonColors(containerColor = AmpsNavy)) { Text("Go") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        listOf("all" to "All", "failed" to "Failed", "sent" to "Sent", "logged" to "Logged").forEach { (k, lbl) ->
+                            FilterChip(selected = statusFlt == k, onClick = { statusFlt = k }, label = { Text(lbl, fontSize = 11.sp) })
+                        }
+                    }
+                    if (canResend && counts.optInt("failed") > 0) {
+                        Button(
+                            onClick = { confirmBatchResend = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = AmpsDanger),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("↻ Resend All Failed (${counts.optInt("failed")})", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                    }
+                    if (msg.isNotBlank()) {
+                        Text(msg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isErr) AmpsDanger else AmpsSuccess)
+                    }
+                }
+            }
+        }
+
+        if (logs.isEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(10.dp)) {
+                    Text("No SMS/WA log records found.", modifier = Modifier.padding(16.dp), color = AmpsMuted, fontSize = 12.5.sp)
+                }
+            }
+        }
+
+        items(logs) { r ->
+            val id = r.optLong("id", 0L)
+            val st = r.optString("status", "logged").lowercase(Locale.US)
+            val stCol = when (st) { "sent" -> AmpsSuccess; "failed" -> AmpsDanger; else -> AmpsWarn }
+            val canOneResend = canResend && r.optBoolean("can_resend", false)
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "#${r.optString("mem_code").ifBlank { "-" }}  ${r.optString("mobile_no")}",
+                            fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = AmpsInk, modifier = Modifier.weight(1f)
+                        )
+                        Text(st.uppercase(Locale.US), color = stCol, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                    }
+                    Text(
+                        "${r.optString("sent_at")} • ${r.optString("channel").uppercase(Locale.US)} (${r.optString("provider")}) • ${r.optString("msg_type")} • Retries: ${r.optInt("retry_count")}",
+                        fontSize = 10.sp, color = AmpsMuted
+                    )
+                    Text(
+                        r.optString("message"),
+                        fontSize = 11.5.sp, color = AmpsInk, maxLines = 3, overflow = TextOverflow.Ellipsis
+                    )
+                    if (r.optString("response_text").isNotBlank()) {
+                        Text("Resp: ${r.optString("response_text")}", fontSize = 10.sp, color = if (st == "failed") AmpsDanger else AmpsMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (canOneResend) {
+                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    api.resendSmsLog(id).onSuccess { j ->
+                                        val m = j.optString("message", "Resent!")
+                                        isErr = false; msg = m
+                                        vm.notifyBanner(m, isError = false, title = "SMS Resent", pushSystem = true)
+                                        load()
+                                    }.onFailure { isErr = true; msg = it.message ?: "Resend failed" }
+                                }
+                            }) { Text("↻ Resend Now", color = AmpsTeal, fontWeight = FontWeight.Bold, fontSize = 11.5.sp) }
+                        }
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(10.dp)) }
+    }
+}
+
+@Composable
+private fun SmsKpi(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    Card(colors = CardDefaults.cardColors(containerColor = AmpsSurfaceAlt), shape = RoundedCornerShape(8.dp), modifier = modifier) {
+        Column(modifier = Modifier.padding(7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = AmpsMuted)
+            Text(value, fontSize = 15.sp, fontWeight = FontWeight.Black, color = accent)
+        }
+    }
+}

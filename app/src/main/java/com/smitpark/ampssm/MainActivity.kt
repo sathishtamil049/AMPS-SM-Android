@@ -547,7 +547,7 @@ class MainActivity : AppCompatActivity() {
         ws.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         ws.javaScriptCanOpenWindowsAutomatically = true
         ws.setSupportMultipleWindows(false)
-        ws.userAgentString = "${ws.userAgentString} AMPS-SM-Android/3.5.0"
+        ws.userAgentString = "${ws.userAgentString} AMPS-SM-Android/3.5.1"
 
         val cookieMgr = CookieManager.getInstance()
         cookieMgr.setAcceptCookie(true)
