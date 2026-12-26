@@ -832,6 +832,32 @@ fun NativeDiagnosticsScreen(
             // ==================== TAB 4: SYSTEM ====================
             "system" -> {
                 item {
+                    var updStatus by remember { mutableStateOf("Installed: v3.7.10 (code 38)") }
+                    DiagSectionCard(
+                        icon = "⬆",
+                        title = "App Update (Self-Hosted)",
+                        subtitle = "Checks /api/mobile/app-update on your ERP server",
+                        accent = AmpsInfo
+                    ) {
+                        Text(updStatus, fontSize = 11.5.sp, color = AmpsMuted)
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    updStatus = "Checking server..."
+                                    api.checkAppUpdate().onSuccess { j ->
+                                        val sv = j.optInt("version_code", 0)
+                                        val sn = j.optString("version_name", "")
+                                        updStatus = if (sv > 38) "Update available: v$sn (code $sv)" else "Up to date (server v$sn / code $sv)"
+                                    }.onFailure {
+                                        updStatus = "Check failed: ${it.message}"
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Check for App Update") }
+                    }
+                }
+                item {
                     DiagSectionCard(
                         icon = "🛡️",
                         title = "Role, Permissions & Mode",
