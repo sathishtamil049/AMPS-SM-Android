@@ -34,6 +34,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.content.Context
+import android.hardware.usb.UsbManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smitpark.ampssm.data.HardwarePresets
 import com.smitpark.ampssm.data.MobileApiClient
+import com.smitpark.ampssm.data.UsbOtgInspector
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import java.util.Locale
@@ -252,6 +255,7 @@ fun NativeDiagnosticsScreen(
     var fontScale4 by remember { mutableStateOf(actions.getFontScale4Inch()) }
     var analPreset by remember { mutableStateOf(api.getAnalyserPreset()) }
     var scaleTerm by remember { mutableStateOf(api.getScaleTerminator()) }
+    var devRefreshTick by remember { mutableStateOf(0) }
     var printerName by remember { mutableStateOf(actions.getSavedPrinterName()) }
     var printMode by remember { mutableStateOf(actions.getPrintMode()) }
     var printQ by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -422,22 +426,34 @@ fun NativeDiagnosticsScreen(
         }
 
         when (diagTab) {
-            // ==================== TAB 1: DEVICES ====================
-            "devices" -> {
-                item {
-                    val usbMgr = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager
-                    val devMap = usbMgr?.deviceList ?: emptyMap()
+          item {
+                    val otgSnap = remember(ctx, devRefreshTick) { UsbOtgInspector.inspect(ctx) }
                     DiagSectionCard(
                         icon = "🔌",
                         title = "OTG USB Host Status",
-                        subtitle = if (devMap.isEmpty()) "No USB OTG serial/printer device detected" else "${devMap.size} USB OTG device(s) attached",
-                        accent = if (devMap.isEmpty()) AmpsWarn else AmpsSuccess
+                        subtitle = when {
+                            !otgSnap.hostSupported -> "USB Host not supported on this device"
+                            !otgSnap.connected -> "No USB OTG serial/printer device detected"
+                            else -> "${otgSnap.devices.size} USB OTG device(s) attached"
+                        },
+                        accent = if (otgSnap.connected) AmpsSuccess else AmpsWarn
                     ) {
-                        if (devMap.isEmpty()) {
+                        if (!otgSnap.hostSupported) {
+                            Text("This Android device does not report USB Host (OTG) hardware support.", fontSize = 11.5.sp, color = AmpsMuted)
+                        } else if (!otgSnap.connected) {
                             Text("Connect an OTG cable with RS232-to-USB adapter, scale, analyzer, or USB thermal printer.", fontSize = 11.5.sp, color = AmpsMuted)
                         } else {
-                            devMap.values.forEach { d ->
-                                Text("• ${d.productName ?: d.deviceName} (VID:${d.vendorId} PID:${d.productId})", fontSize = 11.5.sp, color = AmpsInk)
+                            otgSnap.devices.forEach { d ->
+                                Text(
+                                    "• ${d.productName} (${d.manufacturerName}) VID:${d.vendorId} PID:${d.productId} IF:${d.interfaceCount} ${if (d.hasPermission) "[OK]" else "[PERM]"}",
+                                    fontSize = 11.5.sp,
+                                    color = AmpsInk
+                                )
+                                Text("  ${d.compatibilityNote}", fontSize = 10.5.sp, color = AmpsMuted)
+                            }
+                        }
+                    }
+                } AmpsInk)
                             }
                         }
                     }
