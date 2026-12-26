@@ -1,5 +1,11 @@
 package com.smitpark.ampssm.ui
 
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.mutableIntStateOf
+import com.smitpark.ampssm.BuildConfig
+import com.smitpark.ampssm.data.AppUpdateManager
+import com.smitpark.ampssm.data.ServerApkManifest
+import java.io.File
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -832,29 +838,166 @@ fun NativeDiagnosticsScreen(
             // ==================== TAB 4: SYSTEM ====================
             "system" -> {
                 item {
-                    var updStatus by remember { mutableStateOf("Installed: v3.7.11 (code 39)") }
+                    var updStatus by remember { mutableStateOf("Installed: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})") }
+                    var updChecking by remember { mutableStateOf(false) }
+                    var updManifest by remember { mutableStateOf<ServerApkManifest?>(null) }
+                    var updDownloading by remember { mutableStateOf(false) }
+                    var updProgress by remember { mutableIntStateOf(0) }
+                    var updError by remember { mutableStateOf("") }
+                    var updApkFile by remember { mutableStateOf<File?>(null) }
+                    var showUpdDialog by remember { mutableStateOf(false) }
+                    var needPermGuide by remember { mutableStateOf(false) }
+
+                    if (showUpdDialog && updManifest != null) {
+                        AppUpdateDialog(
+                            manifest = updManifest!!,
+                            onDismiss = { showUpdDialog = false }
+                        )
+                    }
+
                     DiagSectionCard(
                         icon = "⬆",
                         title = "App Update (Self-Hosted)",
                         subtitle = "Checks /api/mobile/app-update on your ERP server",
                         accent = AmpsInfo
                     ) {
-                        Text(updStatus, fontSize = 11.5.sp, color = AmpsMuted)
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    updStatus = "Checking server..."
-                                    api.checkAppUpdate().onSuccess { j ->
-                                        val sv = j.optInt("version_code", 0)
-                                        val sn = j.optString("version_name", "")
-                                        updStatus = if (sv > 39) "Update available: v$sn (code $sv)" else "Up to date (server v$sn / code $sv)"
-                                    }.onFailure {
-                                        updStatus = "Check failed: ${it.message}"
+                        Text(updStatus, fontSize = 11.5.sp, color = if (updManifest != null) AmpsTealDark else AmpsMuted, fontWeight = if (updManifest != null) FontWeight.SemiBold else FontWeight.Normal)
+
+                        if (updManifest != null) {
+                            val m = updManifest!!
+                            if (m.releaseNotes.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    m.releaseNotes.take(4).forEach { note ->
+                                        Text("• $note", fontSize = 11.sp, color = AmpsMuted)
                                     }
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Check for App Update") }
+                            }
+                        }
+
+                        if (updDownloading || updProgress in 1..99) {
+                            LinearProgressIndicator(
+                                progress = { (updProgress / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = AmpsTeal,
+                                trackColor = AmpsBorderSoft
+                            )
+                            Text("Downloading & verifying APK... $updProgress%", fontSize = 11.sp, color = AmpsTealDark, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        if (needPermGuide) {
+                            OutlinedButton(
+                                onClick = { runCatching { ctx.startActivity(AppUpdateManager.buildUnknownSourcesIntent(ctx)) } },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Allow 'Install Unknown Apps' in Settings", fontSize = 11.5.sp) }
+                        }
+
+                        if (updError.isNotBlank()) {
+                            Text(updError, fontSize = 11.sp, color = AmpsDanger)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                enabled = !updChecking && !updDownloading,
+                                onClick = {
+                                    scope.launch {
+                                        updChecking = true
+                                        updError = ""
+                                        needPermGuide = false
+                                        updStatus = "Checking server..."
+                                        api.checkAppUpdate().onSuccess { j ->
+                                            updChecking = false
+                                            val parsed = AppUpdateManager.parseManifest(j)
+                                            if (parsed == null) {
+                                                updManifest = null
+                                                updStatus = "Invalid update manifest from server."
+                                            } else if (AppUpdateManager.isUpdateAvailable(parsed, BuildConfig.VERSION_CODE)) {
+                                                updManifest = parsed
+                                                updApkFile = AppUpdateManager.getCachedApkIfValid(ctx, parsed)
+                                                val sz = AppUpdateManager.formatSizeMb(parsed.fileSize)
+                                                updStatus = "Update available: v${parsed.versionName} (code ${parsed.versionCode})${if (sz.isNotBlank()) " · $sz" else ""}"
+                                            } else {
+                                                updManifest = null
+                                                updStatus = "Up to date: v${BuildConfig.VERSION_NAME} (server v${parsed.versionName} / code ${parsed.versionCode})"
+                                            }
+                                        }.onFailure {
+                                            updChecking = false
+                                            updError = "Check failed: ${it.message}"
+                                            updStatus = "Installed: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})"
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text(if (updChecking) "Checking..." else "Check Update", fontSize = 11.5.sp) }
+
+                            if (updManifest != null) {
+                                Button(
+                                    enabled = !updDownloading,
+                                    colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
+                                    onClick = {
+                                        val m = updManifest ?: return@Button
+                                        val existing = updApkFile
+                                        if (existing != null && existing.exists()) {
+                                            if (!AppUpdateManager.canRequestPackageInstalls(ctx)) {
+                                                needPermGuide = true
+                                                updStatus = "Enable 'Install unknown apps' for AMPS-SM, then tap Install Now."
+                                                runCatching { ctx.startActivity(AppUpdateManager.buildUnknownSourcesIntent(ctx)) }
+                                            } else {
+                                                needPermGuide = false
+                                                runCatching { ctx.startActivity(AppUpdateManager.buildInstallIntent(ctx, existing)) }
+                                                    .onFailure { updError = "Installer failed: ${it.message}" }
+                                            }
+                                            return@Button
+                                        }
+                                        updDownloading = true
+                                        updProgress = 0
+                                        updError = ""
+                                        needPermGuide = false
+                                        scope.launch {
+                                            AppUpdateManager.downloadAndVerifyApk(
+                                                context = ctx,
+                                                manifest = m,
+                                                onProgress = { pct -> updProgress = pct }
+                                            ).onSuccess { apk ->
+                                                updDownloading = false
+                                                updApkFile = apk
+                                                updProgress = 100
+                                                if (!AppUpdateManager.canRequestPackageInstalls(ctx)) {
+                                                    needPermGuide = true
+                                                    updStatus = "Downloaded & verified! Allow 'Install unknown apps', then tap Install Now."
+                                                    runCatching { ctx.startActivity(AppUpdateManager.buildUnknownSourcesIntent(ctx)) }
+                                                } else {
+                                                    updStatus = "Opening Android installer..."
+                                                    runCatching { ctx.startActivity(AppUpdateManager.buildInstallIntent(ctx, apk)) }
+                                                        .onFailure { updError = "Installer failed: ${it.message}" }
+                                                }
+                                            }.onFailure { err ->
+                                                updDownloading = false
+                                                updError = err.message ?: "Download failed."
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        when {
+                                            updDownloading -> "$updProgress%"
+                                            updApkFile != null && updApkFile!!.exists() -> "Install Now"
+                                            updError.isNotBlank() -> "Retry Download"
+                                            else -> "Download & Install"
+                                        },
+                                        fontSize = 11.5.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        if (updManifest != null) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = { showUpdDialog = true }) {
+                                    Text("View Full Update Details", fontSize = 11.sp)
+                                }
+                            }
+                        }
                     }
                 }
                 item {

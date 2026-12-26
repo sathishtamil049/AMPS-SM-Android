@@ -1,5 +1,6 @@
 package com.smitpark.ampssm.ui
 
+import com.smitpark.ampssm.BuildConfig
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -213,7 +214,7 @@ fun NativeLoginScreen(
             }
             Spacer(Modifier.height(10.dp))
             Text("AMPS-SM ERP", color = AmpsInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("Milk Procurement & MPCS Mobile · v3.7.5", color = AmpsMuted, fontSize = 12.sp)
+            Text("Milk Procurement & MPCS Mobile · v${BuildConfig.VERSION_NAME}", color = AmpsMuted, fontSize = 12.sp)
             Spacer(Modifier.height(16.dp))
 
             Card(

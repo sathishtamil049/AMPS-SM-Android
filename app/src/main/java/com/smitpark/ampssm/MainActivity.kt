@@ -221,7 +221,7 @@ class MainActivity : AppCompatActivity() {
         requestRuntimePermissions()
         setupWebView()
         setupBackNavigation()
-        checkForAppUpdateAsync()
+        // Startup APK update checks are handled via /api/mobile/app-update + AppUpdateManager in NativeFieldHubScreen.
 
         swipeRefresh.setColorSchemeColors(0xFFF3F4F6.toInt(), 0xFF0F2942.toInt())
         swipeRefresh.setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }

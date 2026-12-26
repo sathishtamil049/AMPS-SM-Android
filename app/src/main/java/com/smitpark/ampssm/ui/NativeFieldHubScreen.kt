@@ -1,5 +1,8 @@
 package com.smitpark.ampssm.ui
 
+import com.smitpark.ampssm.BuildConfig
+import com.smitpark.ampssm.data.AppUpdateManager
+import com.smitpark.ampssm.data.ServerApkManifest
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.heightIn
@@ -106,6 +109,19 @@ fun NativeFieldHubScreen(
     var serverNotifs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var showNotifDialog by remember { mutableStateOf(false) }
     var unreadNotifCount by remember { mutableIntStateOf(0) }
+    var startupUpdateManifest by remember { mutableStateOf<ServerApkManifest?>(null) }
+    var startupUpdateChecked by remember { mutableStateOf(false) }
+
+    LaunchedEffect(ui.isLoggedIn) {
+        if (!ui.isLoggedIn || startupUpdateChecked) return@LaunchedEffect
+        startupUpdateChecked = true
+        api.checkAppUpdate().onSuccess { j ->
+            val m = AppUpdateManager.parseManifest(j)
+            if (m != null && AppUpdateManager.isUpdateAvailable(m, BuildConfig.VERSION_CODE)) {
+                startupUpdateManifest = m
+            }
+        }
+    }
 
     LaunchedEffect(ui.isLoggedIn, ui.auth.username) {
         if (!ui.isLoggedIn) {
@@ -421,6 +437,13 @@ fun NativeFieldHubScreen(
             )
         }
 
+        if (startupUpdateManifest != null) {
+            AppUpdateDialog(
+                manifest = startupUpdateManifest!!,
+                onDismiss = { startupUpdateManifest = null }
+            )
+        }
+
         if (showNotifDialog) {
             AlertDialog(
                 onDismissRequest = { showNotifDialog = false },
@@ -551,7 +574,7 @@ fun NativeFieldHubScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    "${ui.auth.fullName.ifBlank { ui.auth.username }} · v3.7.11",
+                                    "${ui.auth.fullName.ifBlank { ui.auth.username }} · v${BuildConfig.VERSION_NAME}",
                                     color = AmpsMuted,
                                     fontSize = 11.5.sp,
                                     maxLines = 1,
