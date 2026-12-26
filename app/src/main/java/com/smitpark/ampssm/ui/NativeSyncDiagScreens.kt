@@ -861,7 +861,9 @@ fun NativeDiagnosticsScreen(
                         subtitle = "Checks /api/mobile/app-update on your ERP server",
                         accent = AmpsInfo
                     ) {
+                        val signingInfo = remember(ctx) { AppUpdateManager.getInstalledSigningSummary(ctx) }
                         Text(updStatus, fontSize = 11.5.sp, color = if (updManifest != null) AmpsTealDark else AmpsMuted, fontWeight = if (updManifest != null) FontWeight.SemiBold else FontWeight.Normal)
+                        Text(signingInfo, fontSize = 10.5.sp, color = if (BuildConfig.DEBUG) AmpsWarn else AmpsSuccess, fontWeight = FontWeight.SemiBold)
 
                         if (updManifest != null) {
                             val m = updManifest!!

@@ -5,8 +5,14 @@
 .DS_Store
 /build
 /app/build
+/dist
 /captures
 .externalNativeBuild
 .cxx
 *.keystore
 *.jks
+*.p12
+*.b64
+keystore.properties
+AMPS_KEYSTORE_BASE64.txt
+AMPS_SM_Keys/

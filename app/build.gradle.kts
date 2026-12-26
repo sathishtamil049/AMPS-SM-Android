@@ -1,8 +1,27 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("com.google.devtools.ksp")
 }
+
+val ksPropsFile = rootProject.file("keystore.properties")
+val ksProps = Properties()
+if (ksPropsFile.exists()) {
+    FileInputStream(ksPropsFile).use { ksProps.load(it) }
+}
+
+val releaseStorePath = (System.getenv("AMPS_KEYSTORE_PATH") ?: ksProps.getProperty("storeFile") ?: "").trim()
+val releaseStorePassword = System.getenv("AMPS_STORE_PASSWORD") ?: ksProps.getProperty("storePassword") ?: ""
+val releaseKeyAlias = System.getenv("AMPS_KEY_ALIAS") ?: ksProps.getProperty("keyAlias") ?: ""
+val releaseKeyPassword = System.getenv("AMPS_KEY_PASSWORD") ?: ksProps.getProperty("keyPassword") ?: ""
+val hasReleaseSigning = releaseStorePath.isNotEmpty() &&
+    file(releaseStorePath).exists() &&
+    releaseStorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
 
 android {
     namespace = "com.smitpark.ampssm"
@@ -12,8 +31,8 @@ android {
         applicationId = "com.smitpark.ampssm"
         minSdk = 24
         targetSdk = 36
-        versionCode = 41
-        versionName = "3.7.13"
+        versionCode = 42
+        versionName = "3.7.14"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"https://aavin.smitpark.co.in\"")
@@ -23,9 +42,26 @@ android {
         getByName("androidTest").assets.srcDir("$projectDir/schemas")
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

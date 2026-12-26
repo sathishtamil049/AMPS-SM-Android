@@ -1,6 +1,7 @@
 package com.smitpark.ampssm.data
 
 import android.content.Context
+import com.smitpark.ampssm.BuildConfig
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -138,6 +139,29 @@ object AppUpdateManager {
                 md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
             }.getOrNull()
         }.toSet()
+    }
+
+    @Suppress("DEPRECATION")
+    fun getInstalledSigningSummary(context: Context): String {
+        return try {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val info = pm.getPackageInfo(context.packageName, flags)
+            val digest = extractSignerDigests(info).firstOrNull().orEmpty()
+            val shortHex = if (digest.length >= 16) {
+                digest.substring(0, 16).uppercase(Locale.US).chunked(2).joinToString(":")
+            } else {
+                "UNKNOWN"
+            }
+            val buildTag = if (BuildConfig.DEBUG) "DEBUG (ephemeral key)" else "RELEASE (signed)"
+            "$buildTag · Cert $shortHex..."
+        } catch (_: Exception) {
+            if (BuildConfig.DEBUG) "DEBUG build" else "RELEASE build"
+        }
     }
 
     @Suppress("DEPRECATION")
