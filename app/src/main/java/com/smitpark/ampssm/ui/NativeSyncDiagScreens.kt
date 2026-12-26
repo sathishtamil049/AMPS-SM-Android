@@ -426,7 +426,9 @@ fun NativeDiagnosticsScreen(
         }
 
         when (diagTab) {
-          item {
+            // ==================== TAB 1: DEVICES ====================
+            "devices" -> {
+                item {
                     val otgSnap = remember(ctx, devRefreshTick) { UsbOtgInspector.inspect(ctx) }
                     DiagSectionCard(
                         icon = "🔌",
@@ -457,6 +459,7 @@ fun NativeDiagnosticsScreen(
                             }
                         }
                     }
+                }
                 item {
                     DiagSectionCard(
                         icon = "🧪",
