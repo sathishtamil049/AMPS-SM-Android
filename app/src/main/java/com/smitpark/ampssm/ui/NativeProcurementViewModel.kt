@@ -1084,6 +1084,11 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
             notifyBanner("Enter Member Code, Litres (>0), FAT & SNF (0.1–12.0; e.g. 45 → 4.5)", isError = true)
             return
         }
+        val mStat = st.matchedMember?.status?.trim().orEmpty()
+        if (mStat.isNotBlank() && !mStat.equals("Active", ignoreCase = true)) {
+            notifyBanner("Member #$code is $mStat. Only Active members are eligible for transactions.", isError = true)
+            return
+        }
         val memberName = st.matchedMember?.name ?: "Producer #$code"
         val mobile = st.matchedMember?.mobileNo ?: ""
         val animal = st.matchedMember?.animalType ?: "Cow"

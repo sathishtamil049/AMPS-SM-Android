@@ -506,7 +506,7 @@ class MobileApiClient(private val context: Context) {
                 }
                 if (j.optBoolean("otp_required", false)) {
                     return@withContext LoginResult.OtpRequired(
-                        otpToken = j.optString("otp_token", ""),
+                        otpToken = j.optString("otp_token", "").ifBlank { j.optString("challenge_id", "") },
                         channel = j.optString("channel", "both"),
                         message = j.optString("message", "6-digit OTP sent.")
                     )
@@ -598,11 +598,18 @@ class MobileApiClient(private val context: Context) {
                         creditLimit = o.optDouble("credit_limit", 0.0),
                         shareCapital = o.optDouble("share_capital", 0.0),
                         openingBalance = o.optDouble("opening_balance", 0.0),
-                        status = o.optString("status", "Active")
+                        status = o.optString("status", "Active"),
+                        religion = o.optString("religion", ""),
+                        religionOther = o.optString("religion_other", ""),
+                        community = o.optString("community", ""),
+                        communityOther = o.optString("community_other", ""),
+                        caste = o.optString("caste", ""),
+                        customFieldsJson = o.optString("custom_fields_json", "{}")
                     )
                 )
             }
 
+            j.optJSONArray("member_custom_fields")?.let { saveMemberCustomFieldDefs(it.toString()) }
             val rArr = j.optJSONArray("rate_matrix") ?: JSONArray()
             val rates = ArrayList<CachedRateMatrixEntity>(rArr.length())
             for (i in 0 until rArr.length()) {
@@ -854,6 +861,7 @@ class MobileApiClient(private val context: Context) {
             val (code, resp) = getJson("${getServerUrl()}/api/mobile/members$q", tok)
             val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
             if (code !in 200..299 || !j.optBoolean("ok", false)) return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            j.optJSONArray("custom_field_defs")?.let { saveMemberCustomFieldDefs(it.toString()) }
             val arr = j.optJSONArray("members") ?: JSONArray()
             Result.success(List(arr.length()) { arr.getJSONObject(it) })
         } catch (e: Exception) { Result.failure(e) }
@@ -1154,6 +1162,50 @@ class MobileApiClient(private val context: Context) {
             channels = chans,
             message = json.optString("message", "OTP verification required")
         )
+    }
+
+    fun saveMemberCustomFieldDefs(jsonArrayStr: String) {
+        prefs.edit().putString("member_custom_fields_defs", jsonArrayStr).apply()
+    }
+
+    fun getMemberCustomFieldDefs(): List<JSONObject> {
+        val raw = prefs.getString("member_custom_fields_defs", "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            List(arr.length()) { arr.getJSONObject(it) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun hasSeenNotificationId(id: String): Boolean {
+        if (id.isBlank()) return true
+        val set = prefs.getStringSet("seen_app_notif_ids", emptySet()) ?: emptySet()
+        return set.contains(id)
+    }
+
+    fun markNotificationIdsSeen(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val cur = (prefs.getStringSet("seen_app_notif_ids", emptySet()) ?: emptySet()).toMutableSet()
+        cur.addAll(ids.filter { it.isNotBlank() })
+        val trimmed = if (cur.size > 150) cur.toList().takeLast(150).toSet() else cur
+        prefs.edit().putStringSet("seen_app_notif_ids", trimmed).apply()
+    }
+
+    suspend fun fetchNotifications(): Result<List<JSONObject>> = withContext(Dispatchers.IO) {
+        val tok = getToken()
+        if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val (code, resp) = getJson("${getServerUrl()}/api/mobile/notifications", tok)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            }
+            val arr = j.optJSONArray("notifications") ?: JSONArray()
+            Result.success(List(arr.length()) { arr.getJSONObject(it) })
+        } catch (e: Exception) {
+            Result.failure(friendlyNetworkException(e))
+        }
     }
 
     suspend fun checkAppUpdate(): Result<JSONObject> = withContext(Dispatchers.IO) {

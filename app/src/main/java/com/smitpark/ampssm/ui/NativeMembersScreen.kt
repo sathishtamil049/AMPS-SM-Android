@@ -1,5 +1,7 @@
 package com.smitpark.ampssm.ui
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.mutableStateMapOf
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -180,6 +182,12 @@ fun NativeMembersScreen(
                 .put("share_capital", m.shareCapital)
                 .put("opening_balance", m.openingBalance)
                 .put("status", m.status)
+                .put("religion", m.religion)
+                .put("religion_other", m.religionOther)
+                .put("community", m.community)
+                .put("community_other", m.communityOther)
+                .put("caste", m.caste)
+                .put("custom_fields_json", m.customFieldsJson)
         }
     }
 
@@ -332,6 +340,7 @@ fun NativeMembersScreen(
         MemberFullFormDialog(
             initial = editTarget,
             serverBase = serverBase,
+            customFieldDefs = remember(showForm, list) { api.getMemberCustomFieldDefs() },
             onSave = { payload, isUpdate ->
                 hideKeypad()
                 busyText = if (isUpdate) "Updating member..." else "Saving member & photo..."
@@ -471,6 +480,7 @@ private fun MemberDetailLine(label: String, value: String) {
 private fun MemberFullFormDialog(
     initial: JSONObject?,
     serverBase: String,
+    customFieldDefs: List<JSONObject>,
     onSave: (JSONObject, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -485,6 +495,23 @@ private fun MemberFullFormDialog(
     var gender by remember { mutableStateOf(initial?.optString("gender")?.ifBlank { "Male" } ?: "Male") }
     var animalType by remember { mutableStateOf(initial?.optString("animal_type")?.ifBlank { "Cow" } ?: "Cow") }
     var status by remember { mutableStateOf(initial?.optString("status")?.ifBlank { "Active" } ?: "Active") }
+    var religion by remember { mutableStateOf(initial?.optString("religion") ?: "") }
+    var religionOther by remember { mutableStateOf(initial?.optString("religion_other") ?: "") }
+    var community by remember { mutableStateOf(initial?.optString("community") ?: "") }
+    var communityOther by remember { mutableStateOf(initial?.optString("community_other") ?: "") }
+    var caste by remember { mutableStateOf(initial?.optString("caste") ?: "") }
+    val customVals = remember(initial) {
+        mutableStateMapOf<String, String>().apply {
+            val cfObj = initial?.optJSONObject("custom_fields") ?: try {
+                JSONObject(initial?.optString("custom_fields_json")?.ifBlank { "{}" } ?: "{}")
+            } catch (_: Exception) { JSONObject() }
+            val keys = cfObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                put(k, cfObj.optString(k, ""))
+            }
+        }
+    }
     var rfidTag by remember { mutableStateOf(initial?.optString("rfid_tag") ?: "") }
     var mobileNo by remember { mutableStateOf(initial?.optString("mobile_no") ?: "") }
     var address by remember { mutableStateOf(initial?.optString("address") ?: "") }
@@ -569,9 +596,77 @@ private fun MemberFullFormDialog(
                         FilterChip(selected = animalType == a, onClick = { animalType = a }, label = { Text(a, fontSize = 10.5.sp) })
                     }
                 }
+                Text("Status (Active members only eligible for transactions)", fontWeight = FontWeight.SemiBold, color = AmpsMuted, fontSize = 11.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Active", "Inactive").forEach { s ->
+                    listOf("Active", "Inactive", "Dropped").forEach { s ->
                         FilterChip(selected = status == s, onClick = { status = s }, label = { Text(s, fontSize = 11.sp) })
+                    }
+                }
+
+                HorizontalDivider(color = AmpsBorder)
+                Text("1B. Social & Custom Details", fontWeight = FontWeight.Bold, color = AmpsTeal, fontSize = 12.sp)
+                Text("Religion", fontSize = 11.sp, color = AmpsMuted, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("Hindu", "Christian", "Muslim", "Others").forEach { rel ->
+                        FilterChip(selected = religion == rel, onClick = { religion = if (religion == rel) "" else rel }, label = { Text(rel, fontSize = 11.sp) })
+                    }
+                }
+                if (religion == "Others") {
+                    OutlinedTextField(value = religionOther, onValueChange = { religionOther = it }, label = { Text("Specify Religion") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                Text("Community", fontSize = 11.sp, color = AmpsMuted, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("MBC", "BC", "BCM", "SC/ST", "SCA", "Others").forEach { com ->
+                        FilterChip(selected = community == com, onClick = { community = if (community == com) "" else com }, label = { Text(com, fontSize = 11.sp) })
+                    }
+                }
+                if (community == "Others") {
+                    OutlinedTextField(value = communityOther, onValueChange = { communityOther = it }, label = { Text("Specify Community") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                OutlinedTextField(
+                    value = caste,
+                    onValueChange = { caste = it },
+                    label = { Text("Caste") },
+                    placeholder = { Text("eg. Vanniyar") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (customFieldDefs.isNotEmpty()) {
+                    Text("Custom Fields", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 11.5.sp)
+                    customFieldDefs.forEach { def ->
+                        val k = def.optString("key", "")
+                        val lbl = def.optString("label", k)
+                        val ftype = def.optString("type", "text")
+                        val opts = def.optJSONArray("options")
+                        if (k.isNotBlank()) {
+                            if (ftype == "select" && opts != null && opts.length() > 0) {
+                                Text(lbl, fontSize = 11.sp, color = AmpsMuted, fontWeight = FontWeight.SemiBold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                    for (oi in 0 until opts.length()) {
+                                        val ov = opts.optString(oi, "")
+                                        if (ov.isNotBlank()) {
+                                            FilterChip(
+                                                selected = (customVals[k] ?: "") == ov,
+                                                onClick = { customVals[k] = ov },
+                                                label = { Text(ov, fontSize = 10.5.sp) }
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = customVals[k] ?: "",
+                                    onValueChange = { customVals[k] = it },
+                                    label = { Text(lbl) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = if (ftype == "number") KeyboardType.Decimal else KeyboardType.Text,
+                                        imeAction = ImeAction.Next
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -622,6 +717,15 @@ private fun MemberFullFormDialog(
                         put("gender", gender)
                         put("animal_type", animalType)
                         put("status", status)
+                        put("religion", religion.trim())
+                        put("religion_other", if (religion == "Others") religionOther.trim() else "")
+                        put("community", community.trim())
+                        put("community_other", if (community == "Others") communityOther.trim() else "")
+                        put("caste", caste.trim())
+                        val cfJson = JSONObject().apply {
+                            customVals.forEach { (ck, cv) -> if (ck.isNotBlank()) put(ck, cv.trim()) }
+                        }
+                        put("custom_fields_json", cfJson.toString())
                         put("rfid_tag", rfidTag.trim())
                         put("mobile_no", mobileNo.trim())
                         put("address", address.trim())

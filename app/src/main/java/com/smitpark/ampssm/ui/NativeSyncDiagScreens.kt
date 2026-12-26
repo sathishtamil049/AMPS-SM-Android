@@ -832,7 +832,7 @@ fun NativeDiagnosticsScreen(
             // ==================== TAB 4: SYSTEM ====================
             "system" -> {
                 item {
-                    var updStatus by remember { mutableStateOf("Installed: v3.7.10 (code 38)") }
+                    var updStatus by remember { mutableStateOf("Installed: v3.7.11 (code 39)") }
                     DiagSectionCard(
                         icon = "⬆",
                         title = "App Update (Self-Hosted)",
@@ -847,7 +847,7 @@ fun NativeDiagnosticsScreen(
                                     api.checkAppUpdate().onSuccess { j ->
                                         val sv = j.optInt("version_code", 0)
                                         val sn = j.optString("version_name", "")
-                                        updStatus = if (sv > 38) "Update available: v$sn (code $sv)" else "Up to date (server v$sn / code $sv)"
+                                        updStatus = if (sv > 39) "Update available: v$sn (code $sv)" else "Up to date (server v$sn / code $sv)"
                                     }.onFailure {
                                         updStatus = "Check failed: ${it.message}"
                                     }

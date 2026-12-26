@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedTsSlabEntity::class,
         ProcurementQueueEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class AmpsDatabase : RoomDatabase() {
@@ -52,6 +52,17 @@ abstract class AmpsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE cached_members ADD COLUMN religion TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cached_members ADD COLUMN religionOther TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cached_members ADD COLUMN community TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cached_members ADD COLUMN communityOther TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cached_members ADD COLUMN caste TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE cached_members ADD COLUMN customFieldsJson TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
+
         fun get(context: Context): AmpsDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -60,7 +71,7 @@ abstract class AmpsDatabase : RoomDatabase() {
                     "amps_sm_native.db"
                 )
                     // Never allow destructive fallback — preserve unsynced farmer milk entries.
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

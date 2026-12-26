@@ -91,10 +91,13 @@ fun ProducerPickerDialog(
     onDismiss: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    val filtered = remember(query, members) {
+    val activeMembers = remember(members) {
+        members.filter { it.status.equals("Active", ignoreCase = true) || it.status.isBlank() }
+    }
+    val filtered = remember(query, activeMembers) {
         val q = query.trim().lowercase(Locale.US)
-        if (q.isEmpty()) members.take(80)
-        else members.filter {
+        if (q.isEmpty()) activeMembers.take(80)
+        else activeMembers.filter {
             it.memCode.lowercase(Locale.US).contains(q) ||
                 it.name.lowercase(Locale.US).contains(q) ||
                 it.mobileNo.contains(q)

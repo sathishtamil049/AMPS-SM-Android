@@ -30,7 +30,13 @@ data class CachedMemberEntity(
     val creditLimit: Double = 0.0,
     val shareCapital: Double = 0.0,
     val openingBalance: Double = 0.0,
-    val status: String = "Active"
+    val status: String = "Active",
+    val religion: String = "",
+    val religionOther: String = "",
+    val community: String = "",
+    val communityOther: String = "",
+    val caste: String = "",
+    val customFieldsJson: String = "{}"
 )
 
 @Entity(tableName = "cached_rate_matrix", indices = [Index(value = ["animalType", "fat", "snf"], unique = true)])

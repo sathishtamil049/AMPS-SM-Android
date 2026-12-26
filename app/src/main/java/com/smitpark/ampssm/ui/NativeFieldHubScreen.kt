@@ -1,5 +1,15 @@
 package com.smitpark.ampssm.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import com.smitpark.ampssm.data.AppNotifier
+import org.json.JSONObject
 import android.widget.Toast
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
@@ -93,6 +103,36 @@ fun NativeFieldHubScreen(
     var pinSetupDraft by remember { mutableStateOf("") }
     var pdfBusyLabel by remember { mutableStateOf<String?>(null) }
     var seenLeaveTick by remember { mutableIntStateOf(ui.leaveToWebTick) }
+    var serverNotifs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var showNotifDialog by remember { mutableStateOf(false) }
+    var unreadNotifCount by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(ui.isLoggedIn, ui.auth.username) {
+        if (!ui.isLoggedIn) {
+            serverNotifs = emptyList()
+            unreadNotifCount = 0
+            return@LaunchedEffect
+        }
+        while (true) {
+            api.fetchNotifications().onSuccess { list ->
+                serverNotifs = list
+                val unseen = list.filter { !api.hasSeenNotificationId(it.optString("id", "")) }
+                unreadNotifCount = unseen.size
+                if (unseen.isNotEmpty()) {
+                    unseen.take(3).forEachIndexed { idx, item ->
+                        AppNotifier.notifyEvent(
+                            ctx,
+                            item.optString("title", "AMPS-SM Alert"),
+                            item.optString("message", ""),
+                            idOffset = 700 + idx
+                        )
+                    }
+                    api.markNotificationIdsSeen(unseen.map { it.optString("id", "") })
+                }
+            }
+            kotlinx.coroutines.delay(90_000L)
+        }
+    }
 
     val canReports = ui.auth.canAccessAny("reports", "procurement", "members")
     val canRateChart = ui.auth.canAccessAny("rate_chart", "procurement")
@@ -381,6 +421,108 @@ fun NativeFieldHubScreen(
             )
         }
 
+        if (showNotifDialog) {
+            AlertDialog(
+                onDismissRequest = { showNotifDialog = false },
+                containerColor = Color.White,
+                title = {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Notifications & Shift Alerts", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 15.5.sp)
+                        TextButton(onClick = {
+                            scope.launch { api.fetchNotifications().onSuccess { serverNotifs = it } }
+                        }) { Text("Refresh", fontSize = 11.5.sp) }
+                    }
+                },
+                text = {
+                    if (serverNotifs.isEmpty()) {
+                        Text("No active notifications or shift alerts right now.", color = AmpsMuted, fontSize = 13.sp)
+                    } else {
+                        LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(serverNotifs, key = { it.optString("id", it.hashCode().toString()) }) { n ->
+                                val nType = n.optString("notif_type", "announcement")
+                                val kind = n.optString("kind", "custom")
+                                val exp = n.optString("expires_at", "")
+                                val kpi = n.optJSONObject("kpi")
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = if (nType == "alert") AmpsWarnSoft else AmpsBg),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, if (nType == "alert") AmpsWarnBorder else AmpsBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                n.optString("title", "Notification"),
+                                                fontWeight = FontWeight.Bold,
+                                                color = AmpsInk,
+                                                fontSize = 13.sp,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(if (kind == "auto") AmpsInfoSoft else Color.White)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    if (kind == "auto") "AUTO" else nType.uppercase(Locale.US),
+                                                    fontSize = 9.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = AmpsTealDark
+                                                )
+                                            }
+                                        }
+                                        Text(n.optString("message", ""), fontSize = 12.sp, color = AmpsMuted)
+                                        if (kpi != null) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, AmpsBorder), modifier = Modifier.weight(1f)) {
+                                                    Column(modifier = Modifier.padding(6.dp)) {
+                                                        Text("BILLS", fontSize = 8.5.sp, color = AmpsMuted, fontWeight = FontWeight.Bold)
+                                                        Text("${kpi.optInt("bills", 0)}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = AmpsInk)
+                                                    }
+                                                }
+                                                Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, AmpsBorder), modifier = Modifier.weight(1f)) {
+                                                    Column(modifier = Modifier.padding(6.dp)) {
+                                                        Text("LITRES", fontSize = 8.5.sp, color = AmpsMuted, fontWeight = FontWeight.Bold)
+                                                        Text("%.2f L".format(Locale.US, kpi.optDouble("litres", 0.0)), fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, color = AmpsTealDark)
+                                                    }
+                                                }
+                                                Card(colors = CardDefaults.cardColors(containerColor = Color.White), border = BorderStroke(1.dp, AmpsBorder), modifier = Modifier.weight(1f)) {
+                                                    Column(modifier = Modifier.padding(6.dp)) {
+                                                        Text("TOTAL", fontSize = 8.5.sp, color = AmpsMuted, fontWeight = FontWeight.Bold)
+                                                        Text("₹%.0f".format(Locale.US, kpi.optDouble("total_amount", 0.0)), fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, color = AmpsSuccess)
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                "Avg FAT %.2f%% · SNF %.2f%% · Rate ₹%.2f/L (AM %.1fL / PM %.1fL)".format(
+                                                    Locale.US,
+                                                    kpi.optDouble("avg_fat", 0.0),
+                                                    kpi.optDouble("avg_snf", 0.0),
+                                                    kpi.optDouble("avg_rate", 0.0),
+                                                    kpi.optDouble("am_litres", 0.0),
+                                                    kpi.optDouble("pm_litres", 0.0)
+                                                ),
+                                                fontSize = 10.5.sp,
+                                                color = AmpsNavy,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        if (exp.isNotBlank()) {
+                                            Text("Expires: $exp", fontSize = 10.sp, color = AmpsMuted)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showNotifDialog = false }) { Text("Close") }
+                }
+            )
+        }
+
         AmpsBlockingLoader(pdfBusyLabel)
         Column(modifier = Modifier.fillMaxSize().background(AmpsBg)) {
             Surface(color = Color.White, shadowElevation = 1.dp) {
@@ -409,7 +551,7 @@ fun NativeFieldHubScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    "${ui.auth.fullName.ifBlank { ui.auth.username }} · v3.7.5",
+                                    "${ui.auth.fullName.ifBlank { ui.auth.username }} · v3.7.11",
                                     color = AmpsMuted,
                                     fontSize = 11.5.sp,
                                     maxLines = 1,
@@ -446,6 +588,28 @@ fun NativeFieldHubScreen(
                                 ) {
                                     Text("← Back", color = AmpsInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                                 }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (unreadNotifCount > 0) AmpsInfoSoft else AmpsSurfaceAlt)
+                                    .clickable {
+                                        showNotifDialog = true
+                                        unreadNotifCount = 0
+                                        scope.launch {
+                                            api.fetchNotifications().onSuccess { serverNotifs = it }
+                                        }
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    if (serverNotifs.isNotEmpty()) "Alerts (${serverNotifs.size})" else "Alerts",
+                                    color = if (unreadNotifCount > 0) AmpsTealDark else AmpsInk,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                             Box(
                                 modifier = Modifier
@@ -590,12 +754,43 @@ fun NativeFieldHubScreen(
                                     .background(if (isSel) AmpsTeal else Color.Transparent)
                             )
                             Spacer(Modifier.height(1.dp))
-                            Text(
-                                tab.icon,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                modifier = Modifier.scale(iconScale)
-                            )
+                            if (tab.key == "members") {
+                                Canvas(modifier = Modifier.size(18.dp).scale(iconScale)) {
+                                    val w = size.width
+                                    val h = size.height
+                                    val st = Stroke(width = 1.6.dp.toPx())
+                                    // Primary person head + shoulders
+                                    drawCircle(color = txtCol, radius = w * 0.16f, center = Offset(w * 0.36f, h * 0.30f), style = st)
+                                    drawArc(
+                                        color = txtCol,
+                                        startAngle = 180f,
+                                        sweepAngle = 180f,
+                                        useCenter = false,
+                                        topLeft = Offset(w * 0.08f, h * 0.56f),
+                                        size = Size(w * 0.56f, h * 0.44f),
+                                        style = st
+                                    )
+                                    // Secondary person head + shoulder
+                                    drawCircle(color = txtCol, radius = w * 0.13f, center = Offset(w * 0.70f, h * 0.34f), style = st)
+                                    drawArc(
+                                        color = txtCol,
+                                        startAngle = 180f,
+                                        sweepAngle = 140f,
+                                        useCenter = false,
+                                        topLeft = Offset(w * 0.50f, h * 0.58f),
+                                        size = Size(w * 0.44f, h * 0.38f),
+                                        style = st
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    tab.icon,
+                                    color = txtCol,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.scale(iconScale)
+                                )
+                            }
                             Text(
                                 text = tab.label,
                                 color = txtCol,
