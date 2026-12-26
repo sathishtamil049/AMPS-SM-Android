@@ -897,7 +897,7 @@ fun NativeFieldHubScreen(
                     label = "hubTabFade"
                 ) { tabKey ->
                 when (tabKey) {
-                    "purchase" -> NativeProcurementScreen(vm = vm, onPrintReceipt = onPrintReceipt, onExportBackup = onExportBackup)
+                    "purchase" -> NativeProcurementScreen(vm = vm, onPrintReceipt = onPrintReceipt, onExportBackup = onExportBackup, onOpenRateChart = { if (canRateChart) navigateTo("rate_chart") else vm.notifyBanner("Rate Chart permission required.", isError = true) })
                     "members" -> NativeMembersScreen(vm = vm, societyName = ui.auth.societyName, printerWidth = ui.auth.printerWidth, onPrintReceipt = onPrintReceipt)
                     "advances" -> NativeAdvancesScreen(vm = vm, members = members, societyName = ui.auth.societyName, printerWidth = ui.auth.printerWidth, onPrintReceipt = onPrintReceipt, onPrintPdf = handlePrintPdf)
                     "feed" -> NativeCattleFeedScreen(vm = vm, members = members, societyName = ui.auth.societyName, printerWidth = ui.auth.printerWidth, onPrintReceipt = onPrintReceipt, onPrintPdf = handlePrintPdf)

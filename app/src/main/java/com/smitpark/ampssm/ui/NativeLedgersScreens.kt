@@ -1,5 +1,10 @@
 package com.smitpark.ampssm.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import java.text.NumberFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -634,6 +639,17 @@ fun NativeCattleFeedScreen(
     var totalSales by remember { mutableDoubleStateOf(0.0) }
     var totalRec by remember { mutableDoubleStateOf(0.0) }
     var netBal by remember { mutableDoubleStateOf(0.0) }
+    var paidStock by remember { mutableDoubleStateOf(0.0) }
+    var paidProdCnt by remember { mutableIntStateOf(0) }
+    var paidStockVal by remember { mutableDoubleStateOf(0.0) }
+    var paidLowCnt by remember { mutableIntStateOf(0) }
+    var freeStock by remember { mutableDoubleStateOf(0.0) }
+    var freeProdCnt by remember { mutableIntStateOf(0) }
+    var freeLowCnt by remember { mutableIntStateOf(0) }
+    var paidMembersCnt by remember { mutableIntStateOf(0) }
+    var freeMembersCnt by remember { mutableIntStateOf(0) }
+    var totalMembersCnt by remember { mutableIntStateOf(0) }
+    var avgFeedRate by remember { mutableDoubleStateOf(0.0) }
     var status by remember { mutableStateOf("") }
     var isErr by remember { mutableStateOf(false) }
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -711,7 +727,43 @@ fun NativeCattleFeedScreen(
                 products = pList
                 if (selectedProduct == null && pList.isNotEmpty()) applyProduct(pList.first())
                 val arr = root.optJSONArray("items") ?: JSONArray()
-                items = List(arr.length()) { arr.getJSONObject(it) }
+                val itemList = List(arr.length()) { arr.getJSONObject(it) }
+                items = itemList
+
+                // Compute / read Web-matching 6 Cattle Feed KPI metrics (works with both ERP v2.4.15 & v2.4.16)
+                val paidPs = pList.filter { it.optInt("is_free", 0) == 0 }
+                val freePs = pList.filter { it.optInt("is_free", 0) == 1 }
+                paidStock = if (root.has("paid_stock")) root.optDouble("paid_stock", 0.0) else paidPs.sumOf { it.optDouble("stock_bags", 0.0) }
+                paidProdCnt = if (root.has("paid_prod_cnt")) root.optInt("paid_prod_cnt", 0) else paidPs.size
+                paidStockVal = if (root.has("paid_stock_val")) root.optDouble("paid_stock_val", 0.0) else paidPs.sumOf { it.optDouble("stock_bags", 0.0) * it.optDouble("rate_per_bag", 0.0) }
+                paidLowCnt = if (root.has("paid_low_cnt")) root.optInt("paid_low_cnt", 0) else paidPs.count { it.optDouble("stock_bags", 0.0) <= it.optDouble("low_stock_alert", 10.0) }
+                freeStock = if (root.has("free_stock")) root.optDouble("free_stock", 0.0) else freePs.sumOf { it.optDouble("stock_bags", 0.0) }
+                freeProdCnt = if (root.has("free_prod_cnt")) root.optInt("free_prod_cnt", 0) else freePs.size
+                freeLowCnt = if (root.has("free_low_cnt")) root.optInt("free_low_cnt", 0) else freePs.count { it.optDouble("stock_bags", 0.0) <= it.optDouble("low_stock_alert", 10.0) }
+
+                if (root.has("paid_members")) {
+                    paidMembersCnt = root.optInt("paid_members", 0)
+                    freeMembersCnt = root.optInt("free_members", 0)
+                    totalMembersCnt = root.optInt("total_members", 0)
+                } else if (scopeFilter == "all" || (paidMembersCnt == 0 && freeMembersCnt == 0 && totalMembersCnt == 0)) {
+                    val pSet = mutableSetOf<String>()
+                    val fSet = mutableSetOf<String>()
+                    val aSet = mutableSetOf<String>()
+                    itemList.forEach { r ->
+                        val mc = r.optString("mem_code", "").trim()
+                        if (mc.isNotEmpty()) {
+                            aSet.add(mc)
+                            when (r.optString("category", "").uppercase(Locale.US)) {
+                                "PAID" -> pSet.add(mc)
+                                "FREE" -> fSet.add(mc)
+                            }
+                        }
+                    }
+                    paidMembersCnt = if (pSet.isNotEmpty()) pSet.size else paidRows
+                    freeMembersCnt = if (fSet.isNotEmpty()) fSet.size else freeRows
+                    totalMembersCnt = if (aSet.isNotEmpty()) aSet.size else totalRows
+                }
+                avgFeedRate = if (root.has("avg_rate")) root.optDouble("avg_rate", 0.0) else if (paidBags > 0.0) totalSales / paidBags else 0.0
                 if (isErr) { isErr = false; status = "" }
             }.onFailure { isLoading = false; isErr = true; popupMsg = PopupMessage("Load Failed", it.message ?: "Failed to load cattle feed", isError = true) }
         }
@@ -870,14 +922,64 @@ fun NativeCattleFeedScreen(
     LazyColumn(modifier = Modifier.fillMaxSize().background(AmpsBg).padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-                    LedgerKpi("PAID ($paidRows rows)", "${"%.0f".format(Locale.US, paidBags)} bags", AmpsNavy, Modifier.weight(1f))
-                    LedgerKpi("FREE ($freeRows rows)", "${"%.0f".format(Locale.US, freeBags)} bags", AmpsTeal, Modifier.weight(1f))
-                    LedgerKpi("PAY ($paymentRows rows)", "₹${"%.0f".format(Locale.US, totalRec)}", AmpsSuccess, Modifier.weight(1f))
+                val paidStkSub = "$paidProdCnt paid product(s) · ₹${formatInrNoDec(paidStockVal)}" + if (paidLowCnt > 0) " ($paidLowCnt low)" else ""
+                val freeStkSub = "$freeProdCnt free scheme item(s) · ₹0.00" + if (freeLowCnt > 0) " ($freeLowCnt low)" else ""
+                val freeBenSub = "$freeMembersCnt eligible beneficiar${if (freeMembersCnt == 1) "y" else "ies"}"
+                val dueAccent = if (netBal <= 0.0) Color(0xFF16A34A) else Color(0xFFDC2626)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    FeedAccentKpiCard(
+                        title = "PAID FEED STOCK (BAGS)",
+                        value = "%.1f".format(Locale.US, paidStock),
+                        subtitle = paidStkSub,
+                        accent = Color(0xFF1B4965),
+                        valueColor = AmpsInk,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                    FeedAccentKpiCard(
+                        title = "FREE SCHEME STOCK (BAGS)",
+                        value = "%.1f".format(Locale.US, freeStock),
+                        subtitle = freeStkSub,
+                        accent = Color(0xFF0F766E),
+                        valueColor = Color(0xFF0F766E),
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-                    LedgerKpi("TOTAL SALES", "₹${"%.0f".format(Locale.US, totalSales)}", Color(0xFF0369A1), Modifier.weight(1f))
-                    LedgerKpi("NET BALANCE", "₹${"%.0f".format(Locale.US, netBal)}", if (netBal > 0) AmpsDanger else AmpsSuccess, Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    FeedAccentKpiCard(
+                        title = "PAID BAGS ISSUED (PERIOD)",
+                        value = "%.1f".format(Locale.US, paidBags),
+                        subtitle = "$paidMembersCnt paid producer(s)",
+                        accent = Color(0xFF2563EB),
+                        valueColor = AmpsInk,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                    FeedAccentKpiCard(
+                        title = "FREE BAGS ISSUED (PERIOD)",
+                        value = "%.1f".format(Locale.US, freeBags),
+                        subtitle = freeBenSub,
+                        accent = Color(0xFF16A34A),
+                        valueColor = Color(0xFF166534),
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    FeedAccentKpiCard(
+                        title = "PAID FEED AMOUNT (PERIOD)",
+                        value = "₹${formatInr2(totalSales)}",
+                        subtitle = "Avg ₹${formatInr2(avgFeedRate)}/bag (Free = ₹0.00)",
+                        accent = Color(0xFFD97706),
+                        valueColor = AmpsInk,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                    FeedAccentKpiCard(
+                        title = "FEED RECOVERY / DUE",
+                        value = "₹${formatInr2(totalRec)}",
+                        subtitle = "Due: ₹${formatInr2(netBal)} · $totalMembersCnt total member(s)",
+                        accent = dueAccent,
+                        valueColor = AmpsInk,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = { onPrintPdf("cattle_feed", "Cattle_Feed_All", mapOf("scope" to "all", "mem_code" to filterSearch)) }, modifier = Modifier.weight(1f)) { Text("📄 PDF All", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = AmpsNavy) }
@@ -1030,4 +1132,87 @@ fun NativeCattleFeedScreen(
 @Composable
 private fun LedgerKpi(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
     AmpsAnimatedKpiCard(label = label, value = value, accent = accent, modifier = modifier)
+}
+
+
+private fun formatInr2(value: Double): String {
+    return try {
+        val nf = NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
+            minimumFractionDigits = 2
+            maximumFractionDigits = 2
+        }
+        nf.format(value)
+    } catch (_: Exception) {
+        "%.2f".format(Locale.US, value)
+    }
+}
+
+private fun formatInrNoDec(value: Double): String {
+    return try {
+        val nf = NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
+            minimumFractionDigits = 0
+            maximumFractionDigits = 0
+        }
+        nf.format(value)
+    } catch (_: Exception) {
+        "%.0f".format(Locale.US, value)
+    }
+}
+
+@Composable
+private fun FeedAccentKpiCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    accent: Color,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, AmpsBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = modifier
+    ) {
+        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .background(accent)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 9.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    title,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AmpsMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    value,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Black,
+                    color = valueColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    subtitle,
+                    fontSize = 9.5.sp,
+                    color = AmpsMuted,
+                    maxLines = 2,
+                    lineHeight = 12.sp,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }

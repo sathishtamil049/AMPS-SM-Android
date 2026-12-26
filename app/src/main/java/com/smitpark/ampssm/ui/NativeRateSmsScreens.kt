@@ -1,5 +1,9 @@
 package com.smitpark.ampssm.ui
 
+import android.provider.OpenableColumns
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -90,6 +94,12 @@ fun NativeRateChartScreen(vm: NativeProcurementViewModel) {
     var msg by remember { mutableStateOf("") }
     var isErr by remember { mutableStateOf(false) }
     var confirmDelSlab by remember { mutableStateOf<JSONObject?>(null) }
+    var confirmDelMatrix by remember { mutableStateOf<JSONObject?>(null) }
+    var mEditAnimal by remember { mutableStateOf("Cow") }
+    var mEditFat by remember { mutableStateOf("") }
+    var mEditSnf by remember { mutableStateOf("") }
+    var mEditRate by remember { mutableStateOf("") }
+    var importAnimal by remember { mutableStateOf("Cow") }
 
     fun loadChart() {
         scope.launch {
@@ -109,6 +119,46 @@ fun NativeRateChartScreen(vm: NativeProcurementViewModel) {
     }
 
     LaunchedEffect(Unit) { loadChart() }
+
+    val chartFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    var fname = "ratechart.csv"
+                    ctx.contentResolver.query(uri, null, null, null, null)?.use { cur ->
+                        val idx = cur.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0 && cur.moveToFirst()) fname = cur.getString(idx) ?: fname
+                    }
+                    val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    if (bytes == null || bytes.isEmpty()) {
+                        popupMsg = PopupMessage("Import Failed", "Could not read selected file.", isError = true)
+                        return@launch
+                    }
+                    val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    busyText = "Importing $fname ($importAnimal)..."
+                    val body = JSONObject()
+                        .put("action", "upload_matrix")
+                        .put("animal_type", importAnimal)
+                        .put("filename", fname)
+                        .put("file_base64", b64)
+                    api.postRateChartAction(body).onSuccess { j ->
+                        busyText = null
+                        val m = j.optString("message", "Matrix chart imported.")
+                        popupMsg = PopupMessage("Rate Chart Imported", m)
+                        vm.notifyBanner(m, isError = false, title = "Rate Chart Updated", pushSystem = true)
+                        vm.refreshCatalogOnly()
+                        loadChart()
+                    }.onFailure {
+                        busyText = null
+                        popupMsg = PopupMessage("Import Failed", it.message ?: "Import failed", isError = true)
+                    }
+                } catch (e: Exception) {
+                    busyText = null
+                    popupMsg = PopupMessage("Import Failed", e.message ?: "Could not read file", isError = true)
+                }
+            }
+        }
+    }
 
     AmpsBlockingLoader(busyText)
     AmpsResultPopup(popup = popupMsg) { popupMsg = null }
@@ -137,6 +187,34 @@ fun NativeRateChartScreen(vm: NativeProcurementViewModel) {
                 ) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { confirmDelSlab = null }) { Text("Cancel") } }
+        )
+    }
+
+    confirmDelMatrix?.let { mr ->
+        val rid = mr.optLong("id", 0L)
+        AlertDialog(
+            onDismissRequest = { confirmDelMatrix = null },
+            containerColor = Color.White,
+            title = { Text("Delete Matrix Cell?", fontWeight = FontWeight.Bold, color = AmpsDanger) },
+            text = { Text("Delete ${mr.optString("animal_type")} FAT ${"%.1f".format(Locale.US, mr.optDouble("fat"))} / SNF ${"%.1f".format(Locale.US, mr.optDouble("snf"))} (₹${"%.2f".format(Locale.US, mr.optDouble("rate_per_ltr"))}/L)?", color = AmpsInk) },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AmpsDanger),
+                    onClick = {
+                        confirmDelMatrix = null
+                        scope.launch {
+                            busyText = "Deleting matrix cell..."
+                            api.postRateChartAction(JSONObject().put("action", "delete_matrix").put("id", rid)).onSuccess { j ->
+                                busyText = null
+                                popupMsg = PopupMessage("Cell Deleted", j.optString("message", "Deleted."))
+                                vm.refreshCatalogOnly()
+                                loadChart()
+                            }.onFailure { busyText = null; popupMsg = PopupMessage("Delete Failed", it.message ?: "Delete failed", isError = true) }
+                        }
+                    }
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelMatrix = null }) { Text("Cancel") } }
         )
     }
 
@@ -206,7 +284,7 @@ fun NativeRateChartScreen(vm: NativeProcurementViewModel) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Quick Rate Tester", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 14.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Cow", "Buffalo").forEach { a ->
+                        listOf("Cow", "Buffalo", "Mixed").forEach { a ->
                             FilterChip(selected = calcAnimal == a, onClick = { calcAnimal = a }, label = { Text(a, fontSize = 11.sp) })
                         }
                     }
@@ -258,7 +336,7 @@ fun NativeRateChartScreen(vm: NativeProcurementViewModel) {
                     Text("TS Slabs (${slabs.size})", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 14.sp)
                     if (canAddSlab) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("Cow", "Buffalo").forEach { a ->
+                            listOf("Cow", "Buffalo", "Mixed").forEach { a ->
                                 FilterChip(selected = sAnimal == a, onClick = { sAnimal = a }, label = { Text(a, fontSize = 10.5.sp) })
                             }
                         }
@@ -306,12 +384,77 @@ fun NativeRateChartScreen(vm: NativeProcurementViewModel) {
             }
         }
 
+        if (canAddSlab || canEditMode) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Add / Update Matrix Rate Cell", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 14.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf("Cow", "Buffalo", "Mixed").forEach { a ->
+                                FilterChip(selected = mEditAnimal == a, onClick = { mEditAnimal = a }, label = { Text(a, fontSize = 10.5.sp) })
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(value = mEditFat, onValueChange = { mEditFat = it }, label = { Text("FAT") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = mEditSnf, onValueChange = { mEditSnf = it }, label = { Text("SNF") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = mEditRate, onValueChange = { mEditRate = it }, label = { Text("Rate ₹/L") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1.1f))
+                        }
+                        Button(
+                            onClick = {
+                                val f = vm.normalizeFatSnf(mEditFat)
+                                val s = vm.normalizeFatSnf(mEditSnf)
+                                val r = mEditRate.trim().toDoubleOrNull() ?: 0.0
+                                if (f <= 0.0 || s <= 0.0 || r <= 0.0) {
+                                    popupMsg = PopupMessage("Invalid Input", "Enter valid FAT, SNF, and Rate/L > 0.", isError = true)
+                                    return@Button
+                                }
+                                scope.launch {
+                                    busyText = "Saving matrix rate..."
+                                    val body = JSONObject()
+                                        .put("action", "upsert_matrix")
+                                        .put("animal_type", mEditAnimal)
+                                        .put("fat", f)
+                                        .put("snf", s)
+                                        .put("rate_per_ltr", r)
+                                    api.postRateChartAction(body).onSuccess { j ->
+                                        busyText = null
+                                        val m = j.optString("message", "Matrix rate saved.")
+                                        popupMsg = PopupMessage("Matrix Rate Saved", m)
+                                        mEditFat = ""; mEditSnf = ""; mEditRate = ""
+                                        vm.refreshCatalogOnly()
+                                        loadChart()
+                                    }.onFailure {
+                                        busyText = null
+                                        popupMsg = PopupMessage("Save Failed", it.message ?: "Save failed", isError = true)
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("+ Save Matrix Cell", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+
+                        HorizontalDivider(color = AmpsBorderSoft)
+                        Text("Import Rate Chart File (.xls / .xlsx / .csv)", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf("Cow", "Buffalo", "Mixed").forEach { a ->
+                                FilterChip(selected = importAnimal == a, onClick = { importAnimal = a }, label = { Text(a, fontSize = 10.sp) })
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { chartFileLauncher.launch(arrayOf("*/*")) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Choose .xls / .xlsx / .csv & Import ($importAnimal)", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmpsNavy) }
+                    }
+                }
+            }
+        }
+
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Matrix Chart Preview (${matrix.size} shown / $matrixTotal total)", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 14.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf("all" to "All", "Cow" to "Cow", "Buffalo" to "Buffalo").forEach { (k, lbl) ->
+                        listOf("all" to "All", "Cow" to "Cow", "Buffalo" to "Buffalo", "Mixed" to "Mixed").forEach { (k, lbl) ->
                             FilterChip(selected = matAnimal == k, onClick = { matAnimal = k; loadChart() }, label = { Text(lbl, fontSize = 10.5.sp) })
                         }
                     }
@@ -326,9 +469,20 @@ fun NativeRateChartScreen(vm: NativeProcurementViewModel) {
 
         items(items = matrix.take(80), key = { "rm_${it.optString("animal_type")}_${it.optDouble("fat")}_${it.optDouble("snf")}" }) { r ->
             Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("${r.optString("animal_type")} • FAT ${"%.1f".format(Locale.US, r.optDouble("fat"))} • SNF ${"%.1f".format(Locale.US, r.optDouble("snf"))}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AmpsInk)
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("${r.optString("animal_type")} • FAT ${"%.1f".format(Locale.US, r.optDouble("fat"))} • SNF ${"%.1f".format(Locale.US, r.optDouble("snf"))}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AmpsInk, modifier = Modifier.weight(1f))
                     Text("₹${"%.2f".format(Locale.US, r.optDouble("rate_per_ltr"))}/L", fontSize = 12.5.sp, fontWeight = FontWeight.Black, color = AmpsTeal)
+                    if (canEditMode || canAddSlab) {
+                        TextButton(onClick = {
+                            mEditAnimal = r.optString("animal_type", "Cow")
+                            mEditFat = "%.1f".format(Locale.US, r.optDouble("fat"))
+                            mEditSnf = "%.1f".format(Locale.US, r.optDouble("snf"))
+                            mEditRate = "%.2f".format(Locale.US, r.optDouble("rate_per_ltr"))
+                        }) { Text("Edit", fontSize = 10.5.sp, color = AmpsNavy) }
+                    }
+                    if (canDelSlab) {
+                        TextButton(onClick = { confirmDelMatrix = r }) { Text("Del", fontSize = 10.5.sp, color = AmpsDanger) }
+                    }
                 }
             }
         }

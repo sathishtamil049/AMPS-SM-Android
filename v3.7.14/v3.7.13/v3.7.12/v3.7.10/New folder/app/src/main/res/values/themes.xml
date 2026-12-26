@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.AMPSSM" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/amps_navy</item>
+        <item name="colorSecondary">@color/amps_teal</item>
+        <item name="android:statusBarColor">@color/amps_navy</item>
+        <item name="android:navigationBarColor">#0B1E33</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#F1F5F9</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

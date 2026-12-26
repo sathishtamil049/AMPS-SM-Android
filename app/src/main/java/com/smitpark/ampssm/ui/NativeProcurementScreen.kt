@@ -1,5 +1,6 @@
 package com.smitpark.ampssm.ui
 
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -147,7 +148,8 @@ fun ProducerPickerDialog(
 fun NativeProcurementScreen(
     vm: NativeProcurementViewModel,
     onPrintReceipt: (widthMode: String, title: String, text: String) -> Unit,
-    onExportBackup: () -> Unit
+    onExportBackup: () -> Unit,
+    onOpenRateChart: () -> Unit = {}
 ) {
     val ui by vm.ui.collectAsState()
     val members by vm.members.collectAsState()
@@ -156,6 +158,14 @@ fun NativeProcurementScreen(
 
     val ctx = LocalContext.current
     val api = remember { MobileApiClient(ctx) }
+    var liveClockText by remember { mutableStateOf(SimpleDateFormat("hh:mm:ss a", Locale.US).format(Date())) }
+    LaunchedEffect(Unit) {
+        val fmt = SimpleDateFormat("hh:mm:ss a", Locale.US)
+        while (true) {
+            liveClockText = fmt.format(Date())
+            delay(1000L)
+        }
+    }
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val focusMgr = LocalFocusManager.current
@@ -481,7 +491,12 @@ fun NativeProcurementScreen(
                     attemptSave(allowDup = pendingAllowDup, skipInactiveCheck = true, skipUnknownCheck = true, skipZeroRateCheck = true)
                 }) { Text("Save ₹0.00") }
             },
-            dismissButton = { TextButton(onClick = { zeroRateConfirmMsg = null }) { Text("Cancel") } }
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { zeroRateConfirmMsg = null; onOpenRateChart() }) { Text("Rate Chart", color = AmpsTealDark, fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = { zeroRateConfirmMsg = null }) { Text("Cancel") }
+                }
+            }
         )
     }
 
@@ -654,12 +669,30 @@ fun NativeProcurementScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AmpsLiveDot(color = if (ui.isManualShiftMode) AmpsWarn else AmpsSuccess, sizeDp = 8)
                             Column {
-                                Text(
-                                    if (ui.isManualShiftMode) "MANUAL MODE" else "LIVE AUTO SHIFT",
-                                    color = if (ui.isManualShiftMode) Color(0xFFB45309) else AmpsMuted,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        if (ui.isManualShiftMode) "MANUAL MODE" else "LIVE AUTO SHIFT",
+                                        color = if (ui.isManualShiftMode) Color(0xFFB45309) else AmpsMuted,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(if (ui.isManualShiftMode) Color.White.copy(alpha = 0.75f) else AmpsInfoSoft)
+                                            .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                    ) {
+                                        Text(
+                                            "🕒 $liveClockText",
+                                            color = if (ui.isManualShiftMode) Color(0xFF92400E) else AmpsTealDark,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = FontFamily.Monospace,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
                                 Text(
                                     "${if (filterDate == "all") "ALL DAYS" else formatIsoToDisplay(filterDate)} · ${filterShift.ifEmpty { "ALL" }} · Cans: $shiftCans",
                                     color = AmpsInk,
@@ -1068,7 +1101,18 @@ fun NativeProcurementScreen(
                             modifier = Modifier.weight(0.5f)
                         )
                         Column(modifier = Modifier.weight(0.75f), horizontalAlignment = Alignment.End) {
-                            Text("Rate: ₹${"%.2f".format(Locale.US, ui.computedRate)}/L", fontWeight = FontWeight.Bold, color = AmpsTeal, fontSize = 11.5.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Rate: ₹${"%.2f".format(Locale.US, ui.computedRate)}/L", fontWeight = FontWeight.Bold, color = if (ui.computedRate <= 0.0) AmpsDanger else AmpsTeal, fontSize = 11.5.sp)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(AmpsWarnSoft)
+                                        .clickable { onOpenRateChart() }
+                                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                ) {
+                                    Text("Chart", color = Color(0xFFB45309), fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                             if (ui.rateSourceLabel.isNotBlank()) Text(ui.rateSourceLabel, color = AmpsMuted, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                             AnimatedContent(
                                 targetState = "₹${"%.2f".format(Locale.US, ui.computedAmount)}",
