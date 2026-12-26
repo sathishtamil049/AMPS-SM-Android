@@ -1,5 +1,7 @@
 package com.smitpark.ampssm.sync
 
+import com.smitpark.ampssm.BuildConfig
+import com.smitpark.ampssm.data.AppUpdateManager
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -60,6 +62,9 @@ class ProcurementSyncWorker(
             api.setLastSyncDiagnostic("No active internet interface — waiting to retry")
             return if (runAttemptCount >= MAX_RETRY_ATTEMPTS) Result.failure() else Result.retry()
         }
+        // Background poll for available app updates & server notifications
+        checkBackgroundNotificationsAndUpdates(api)
+
         if (api.getToken().isBlank()) return Result.success()
 
         val db = AmpsDatabase.get(applicationContext)
@@ -138,6 +143,46 @@ class ProcurementSyncWorker(
         } else {
             Result.success()
         }
+    }
+
+    private suspend fun checkBackgroundNotificationsAndUpdates(api: MobileApiClient) {
+        try {
+            api.checkAppUpdate().onSuccess { j ->
+                val m = AppUpdateManager.parseManifest(j)
+                if (m != null && AppUpdateManager.isUpdateAvailable(m, BuildConfig.VERSION_CODE)) {
+                    val mand = AppUpdateManager.isMandatory(m, BuildConfig.VERSION_CODE)
+                    if (mand || api.getNotifiedOptionalUpdateCode() < m.versionCode) {
+                        AppNotifier.notifyLiveAlert(
+                            applicationContext,
+                            if (mand) "Required Update: AMPS-SM v${m.versionName}" else "Update Available: AMPS-SM v${m.versionName}",
+                            if (mand) "Mandatory update required. Tap to install v${m.versionName}." else "Tap to download & install v${m.versionName}.",
+                            idOffset = 880,
+                            openAction = "open_update"
+                        )
+                        api.setNotifiedOptionalUpdateCode(m.versionCode)
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        if (api.getToken().isBlank()) return
+        try {
+            api.fetchNotifications().onSuccess { list ->
+                val newlyArrived = list.filter { !api.hasNotifiedId(it.optString("id", "")) }
+                if (newlyArrived.isNotEmpty()) {
+                    newlyArrived.take(3).forEachIndexed { idx, item ->
+                        AppNotifier.notifyLiveAlert(
+                            applicationContext,
+                            item.optString("title", "AMPS-SM Alert"),
+                            item.optString("message", ""),
+                            idOffset = 750 + idx,
+                            openAction = "open_alerts"
+                        )
+                    }
+                    api.markIdsNotified(newlyArrived.map { it.optString("id", "") })
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     private fun inspectNetwork(ctx: Context): Pair<Boolean, Boolean> {

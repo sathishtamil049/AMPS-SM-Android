@@ -1,5 +1,7 @@
 package com.smitpark.ampssm
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
@@ -93,6 +95,8 @@ class MainActivity : AppCompatActivity() {
     private val nativeVm: NativeProcurementViewModel by viewModels()
     @Volatile private var currentWebUrl: String = ""
     private var lastTouchTrackMs: Long = 0L
+    private val liveResumeTick = mutableIntStateOf(0)
+    private val liveNotifAction = mutableStateOf(0 to "")
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var cameraImageUri: Uri? = null
@@ -1099,6 +1103,9 @@ class MainActivity : AppCompatActivity() {
             NativeFieldHubScreen(
                 vm = nativeVm,
                 diagActions = diagBridge,
+                resumeTick = liveResumeTick.intValue,
+                notifAction = liveNotifAction.value,
+                onForceNativeForUpdate = { runOnUiThread { setNativeMode(true) } },
                 onOpenWebView = { setNativeMode(false) },
                 onOpenWebLogin = {
                     setNativeMode(false)
@@ -1142,9 +1149,26 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun handleNotificationIntent(inIntent: Intent?) {
+        val act = inIntent?.getStringExtra("open_action")?.trim().orEmpty()
+        if (act == "open_update" || act == "open_alerts") {
+            inIntent?.removeExtra("open_action")
+            setNativeMode(true)
+            liveNotifAction.value = (liveNotifAction.value.first + 1) to act
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         nativeVm.syncAutoShiftIfNeeded(force = false)
+        liveResumeTick.intValue += 1
+        handleNotificationIntent(intent)
     }
 
     override fun onDestroy() {

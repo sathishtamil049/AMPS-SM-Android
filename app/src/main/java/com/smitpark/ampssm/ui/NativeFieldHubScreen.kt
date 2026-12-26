@@ -83,6 +83,9 @@ private data class BottomNavTab(val key: String, val icon: String, val label: St
 fun NativeFieldHubScreen(
     vm: NativeProcurementViewModel,
     diagActions: HardwareDiagActions,
+    resumeTick: Int = 0,
+    notifAction: Pair<Int, String> = 0 to "",
+    onForceNativeForUpdate: () -> Unit = {},
     onOpenWebView: () -> Unit,
     onOpenWebLogin: () -> Unit,
     onRequestBiometric: (() -> Unit)?,
@@ -109,44 +112,117 @@ fun NativeFieldHubScreen(
     var serverNotifs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var showNotifDialog by remember { mutableStateOf(false) }
     var unreadNotifCount by remember { mutableIntStateOf(0) }
-    var startupUpdateManifest by remember { mutableStateOf<ServerApkManifest?>(null) }
-    var startupUpdateChecked by remember { mutableStateOf(false) }
+    var liveAlertBanner by remember { mutableStateOf<JSONObject?>(null) }
+    var activeUpdateManifest by remember { mutableStateOf<ServerApkManifest?>(null) }
+    var showUpdatePopup by remember { mutableStateOf(false) }
+    var handledNotifActionSeq by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(ui.isLoggedIn) {
-        if (!ui.isLoggedIn || startupUpdateChecked) return@LaunchedEffect
-        startupUpdateChecked = true
+    suspend fun pollAppUpdateNow() {
         api.checkAppUpdate().onSuccess { j ->
             val m = AppUpdateManager.parseManifest(j)
             if (m != null && AppUpdateManager.isUpdateAvailable(m, BuildConfig.VERSION_CODE)) {
-                startupUpdateManifest = m
+                activeUpdateManifest = m
+                val mandatory = AppUpdateManager.isMandatory(m, BuildConfig.VERSION_CODE)
+                if (mandatory) {
+                    // Force update pops up immediately on ANY page (including Login, Lock, or WebView)
+                    onForceNativeForUpdate()
+                    showUpdatePopup = true
+                } else {
+                    // Optional update: notify once via high-priority Android notification & show popup if not dismissed with "Later"
+                    if (api.getNotifiedOptionalUpdateCode() < m.versionCode) {
+                        AppNotifier.notifyLiveAlert(
+                            ctx,
+                            "Update Available: v${m.versionName}",
+                            "New AMPS-SM v${m.versionName} is ready. Tap to update anytime.",
+                            idOffset = 880,
+                            openAction = "open_update"
+                        )
+                        api.setNotifiedOptionalUpdateCode(m.versionCode)
+                    }
+                    if (api.getDismissedOptionalUpdateCode() < m.versionCode) {
+                        showUpdatePopup = true
+                    }
+                }
+            } else {
+                activeUpdateManifest = null
+                showUpdatePopup = false
             }
         }
     }
 
+    suspend fun pollNotificationsNow() {
+        if (!ui.isLoggedIn) {
+            serverNotifs = emptyList()
+            unreadNotifCount = 0
+            liveAlertBanner = null
+            return
+        }
+        api.fetchNotifications().onSuccess { list ->
+            serverNotifs = list
+            val newlyArrived = list.filter { !api.hasNotifiedId(it.optString("id", "")) }
+            val unread = list.count { !api.hasReadNotificationId(it.optString("id", "")) }
+            unreadNotifCount = unread
+            if (newlyArrived.isNotEmpty()) {
+                liveAlertBanner = newlyArrived.first()
+                newlyArrived.take(3).forEachIndexed { idx, item ->
+                    AppNotifier.notifyLiveAlert(
+                        ctx,
+                        item.optString("title", "AMPS-SM Alert"),
+                        item.optString("message", ""),
+                        idOffset = 700 + idx,
+                        openAction = "open_alerts"
+                    )
+                }
+                api.markIdsNotified(newlyArrived.map { it.optString("id", "") })
+            }
+        }
+    }
+
+    // Live app-update watcher across ALL pages (runs every 20s even on Login/Lock/WebView)
+    LaunchedEffect(Unit) {
+        while (true) {
+            pollAppUpdateNow()
+            kotlinx.coroutines.delay(20_000L)
+        }
+    }
+
+    // Live notifications watcher (runs every 15s while logged in)
     LaunchedEffect(ui.isLoggedIn, ui.auth.username) {
         if (!ui.isLoggedIn) {
             serverNotifs = emptyList()
             unreadNotifCount = 0
+            liveAlertBanner = null
             return@LaunchedEffect
         }
         while (true) {
-            api.fetchNotifications().onSuccess { list ->
-                serverNotifs = list
-                val unseen = list.filter { !api.hasSeenNotificationId(it.optString("id", "")) }
-                unreadNotifCount = unseen.size
-                if (unseen.isNotEmpty()) {
-                    unseen.take(3).forEachIndexed { idx, item ->
-                        AppNotifier.notifyEvent(
-                            ctx,
-                            item.optString("title", "AMPS-SM Alert"),
-                            item.optString("message", ""),
-                            idOffset = 700 + idx
-                        )
-                    }
-                    api.markNotificationIdsSeen(unseen.map { it.optString("id", "") })
+            pollNotificationsNow()
+            kotlinx.coroutines.delay(15_000L)
+        }
+    }
+
+    // Immediate refresh whenever returning to app (onResume), switching tabs, or changing auth state
+    LaunchedEffect(resumeTick, activeTab, ui.isLoggedIn) {
+        pollAppUpdateNow()
+        if (ui.isLoggedIn) pollNotificationsNow()
+    }
+
+    // Handle tapping Android status-bar notification (open Update Dialog or Alerts Sheet directly)
+    LaunchedEffect(notifAction) {
+        val (seq, act) = notifAction
+        if (seq > 0 && seq != handledNotifActionSeq) {
+            handledNotifActionSeq = seq
+            if (act == "open_update") {
+                pollAppUpdateNow()
+                if (activeUpdateManifest != null) showUpdatePopup = true
+            } else if (act == "open_alerts") {
+                if (ui.isLoggedIn) {
+                    showNotifDialog = true
+                    liveAlertBanner = null
+                    pollNotificationsNow()
+                    api.markNotificationIdsRead(serverNotifs.map { it.optString("id", "") })
+                    unreadNotifCount = 0
                 }
             }
-            kotlinx.coroutines.delay(90_000L)
         }
     }
 
@@ -261,6 +337,26 @@ fun NativeFieldHubScreen(
     }
 
     AmpsTheme {
+        if (showUpdatePopup && activeUpdateManifest != null) {
+            val updM = activeUpdateManifest!!
+            AppUpdateDialog(
+                manifest = updM,
+                onDismiss = { showUpdatePopup = false },
+                onLater = {
+                    if (!AppUpdateManager.isMandatory(updM, BuildConfig.VERSION_CODE)) {
+                        api.setDismissedOptionalUpdateCode(updM.versionCode)
+                        AppNotifier.notifyLiveAlert(
+                            ctx,
+                            "Update Available: v${updM.versionName}",
+                            "Optional update saved for later. Tap this notification or open Alerts anytime to install.",
+                            idOffset = 881,
+                            openAction = "open_update"
+                        )
+                    }
+                }
+            )
+        }
+
         if (!ui.isLoggedIn) {
             NativeLoginScreen(
                 ui = ui,
@@ -437,13 +533,6 @@ fun NativeFieldHubScreen(
             )
         }
 
-        if (startupUpdateManifest != null) {
-            AppUpdateDialog(
-                manifest = startupUpdateManifest!!,
-                onDismiss = { startupUpdateManifest = null }
-            )
-        }
-
         if (showNotifDialog) {
             AlertDialog(
                 onDismissRequest = { showNotifDialog = false },
@@ -452,15 +541,72 @@ fun NativeFieldHubScreen(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Notifications & Shift Alerts", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 15.5.sp)
                         TextButton(onClick = {
-                            scope.launch { api.fetchNotifications().onSuccess { serverNotifs = it } }
+                            scope.launch {
+                                pollNotificationsNow()
+                                pollAppUpdateNow()
+                                api.markNotificationIdsRead(serverNotifs.map { it.optString("id", "") })
+                                unreadNotifCount = 0
+                            }
                         }) { Text("Refresh", fontSize = 11.5.sp) }
                     }
                 },
                 text = {
-                    if (serverNotifs.isEmpty()) {
+                    val updAvail = activeUpdateManifest
+                    if (serverNotifs.isEmpty() && updAvail == null) {
                         Text("No active notifications or shift alerts right now.", color = AmpsMuted, fontSize = 13.sp)
                     } else {
-                        LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LazyColumn(modifier = Modifier.heightIn(max = 430.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (updAvail != null) {
+                                item(key = "app_update_banner_${updAvail.versionCode}") {
+                                    val isMand = AppUpdateManager.isMandatory(updAvail, BuildConfig.VERSION_CODE)
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = if (isMand) AmpsWarnSoft else AmpsInfoSoft),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, if (isMand) AmpsWarnBorder else AmpsTeal),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    "⬆ App Update: v${updAvail.versionName}",
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = AmpsNavy,
+                                                    fontSize = 13.sp,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(Color.White)
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                ) {
+                                                    Text(
+                                                        if (isMand) "REQUIRED" else "OPTIONAL",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (isMand) AmpsDanger else AmpsTealDark
+                                                    )
+                                                }
+                                            }
+                                            if (updAvail.releaseNotes.isNotEmpty()) {
+                                                Text(
+                                                    updAvail.releaseNotes.take(2).joinToString(" · "),
+                                                    fontSize = 11.5.sp,
+                                                    color = AmpsMuted
+                                                )
+                                            }
+                                            Button(
+                                                colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
+                                                onClick = {
+                                                    showNotifDialog = false
+                                                    showUpdatePopup = true
+                                                },
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) { Text("Update Now (v${updAvail.versionName})", fontSize = 12.sp) }
+                                        }
+                                    }
+                                }
+                            }
                             items(serverNotifs, key = { it.optString("id", it.hashCode().toString()) }) { n ->
                                 val nType = n.optString("notif_type", "announcement")
                                 val kind = n.optString("kind", "custom")
@@ -612,24 +758,31 @@ fun NativeFieldHubScreen(
                                     Text("← Back", color = AmpsInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                                 }
                             }
+                            val totalAlertBadge = serverNotifs.size + (if (activeUpdateManifest != null) 1 else 0)
+                            val hasFreshAlert = unreadNotifCount > 0 || activeUpdateManifest != null
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(if (unreadNotifCount > 0) AmpsInfoSoft else AmpsSurfaceAlt)
+                                    .background(if (hasFreshAlert) AmpsInfoSoft else AmpsSurfaceAlt)
                                     .clickable {
                                         showNotifDialog = true
+                                        liveAlertBanner = null
+                                        api.markNotificationIdsRead(serverNotifs.map { it.optString("id", "") })
                                         unreadNotifCount = 0
                                         scope.launch {
-                                            api.fetchNotifications().onSuccess { serverNotifs = it }
+                                            pollNotificationsNow()
+                                            pollAppUpdateNow()
+                                            api.markNotificationIdsRead(serverNotifs.map { it.optString("id", "") })
+                                            unreadNotifCount = 0
                                         }
                                     }
                                     .padding(horizontal = 9.dp, vertical = 6.dp)
                             ) {
                                 Text(
-                                    if (serverNotifs.isNotEmpty()) "Alerts (${serverNotifs.size})" else "Alerts",
-                                    color = if (unreadNotifCount > 0) AmpsTealDark else AmpsInk,
+                                    if (totalAlertBadge > 0) "Alerts ($totalAlertBadge)" else "Alerts",
+                                    color = if (hasFreshAlert) AmpsTealDark else AmpsInk,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = if (hasFreshAlert) FontWeight.Bold else FontWeight.SemiBold,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -657,6 +810,54 @@ fun NativeFieldHubScreen(
                 }
             }
             HorizontalDivider(color = AmpsBorder, thickness = 1.dp)
+
+            AnimatedVisibility(visible = liveAlertBanner != null) {
+                val b = liveAlertBanner
+                if (b != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(AmpsInfoSoft)
+                            .clickable {
+                                liveAlertBanner = null
+                                showNotifDialog = true
+                                api.markNotificationIdsRead(serverNotifs.map { it.optString("id", "") })
+                                unreadNotifCount = 0
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                "🔔 ${b.optString("title", "New Notification")}",
+                                color = AmpsNavy,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                b.optString("message", ""),
+                                color = AmpsTealDark,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            "Dismiss",
+                            color = AmpsMuted,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { liveAlertBanner = null }
+                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
 
             AnimatedVisibility(visible = ui.auth.isDemo) {
                 Row(

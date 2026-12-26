@@ -1178,18 +1178,50 @@ class MobileApiClient(private val context: Context) {
         }
     }
 
-    fun hasSeenNotificationId(id: String): Boolean {
+    fun hasSeenNotificationId(id: String): Boolean = hasNotifiedId(id)
+
+    fun markNotificationIdsSeen(ids: List<String>) = markIdsNotified(ids)
+
+    fun hasNotifiedId(id: String): Boolean {
         if (id.isBlank()) return true
-        val set = prefs.getStringSet("seen_app_notif_ids", emptySet()) ?: emptySet()
+        val set = prefs.getStringSet("notified_app_notif_ids", null)
+            ?: prefs.getStringSet("seen_app_notif_ids", emptySet())
+            ?: emptySet()
         return set.contains(id)
     }
 
-    fun markNotificationIdsSeen(ids: List<String>) {
+    fun markIdsNotified(ids: List<String>) {
         if (ids.isEmpty()) return
-        val cur = (prefs.getStringSet("seen_app_notif_ids", emptySet()) ?: emptySet()).toMutableSet()
+        val cur = (prefs.getStringSet("notified_app_notif_ids", emptySet()) ?: emptySet()).toMutableSet()
         cur.addAll(ids.filter { it.isNotBlank() })
-        val trimmed = if (cur.size > 150) cur.toList().takeLast(150).toSet() else cur
-        prefs.edit().putStringSet("seen_app_notif_ids", trimmed).apply()
+        val trimmed = if (cur.size > 200) cur.toList().takeLast(200).toSet() else cur
+        prefs.edit().putStringSet("notified_app_notif_ids", trimmed).apply()
+    }
+
+    fun hasReadNotificationId(id: String): Boolean {
+        if (id.isBlank()) return true
+        val set = prefs.getStringSet("read_app_notif_ids", emptySet()) ?: emptySet()
+        return set.contains(id)
+    }
+
+    fun markNotificationIdsRead(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val cur = (prefs.getStringSet("read_app_notif_ids", emptySet()) ?: emptySet()).toMutableSet()
+        cur.addAll(ids.filter { it.isNotBlank() })
+        val trimmed = if (cur.size > 200) cur.toList().takeLast(200).toSet() else cur
+        prefs.edit().putStringSet("read_app_notif_ids", trimmed).apply()
+    }
+
+    fun getDismissedOptionalUpdateCode(): Int = prefs.getInt("dismissed_opt_update_code", 0)
+
+    fun setDismissedOptionalUpdateCode(code: Int) {
+        prefs.edit().putInt("dismissed_opt_update_code", code).apply()
+    }
+
+    fun getNotifiedOptionalUpdateCode(): Int = prefs.getInt("notified_opt_update_code", 0)
+
+    fun setNotifiedOptionalUpdateCode(code: Int) {
+        prefs.edit().putInt("notified_opt_update_code", code).apply()
     }
 
     suspend fun fetchNotifications(): Result<List<JSONObject>> = withContext(Dispatchers.IO) {

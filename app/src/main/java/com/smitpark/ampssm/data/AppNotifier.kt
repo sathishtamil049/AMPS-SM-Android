@@ -14,12 +14,15 @@ import com.smitpark.ampssm.MainActivity
 import com.smitpark.ampssm.R
 
 /**
- * Local status-bar notifier for AMPS-SM operational events:
- * New Entry, Update, Delete, Sync Complete, Sync Failed.
+ * Local status-bar & heads-up notifier for AMPS-SM operational events,
+ * live server broadcasts, KPI shift alerts, and optional/mandatory app updates.
  */
 object AppNotifier {
     private const val CHANNEL_ID = "amps_events_channel"
     private const val CHANNEL_NAME = "AMPS-SM Updates & Sync"
+
+    private const val LIVE_CHANNEL_ID = "amps_live_alerts_v2"
+    private const val LIVE_CHANNEL_NAME = "AMPS-SM Live Alerts & App Updates"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -34,10 +37,62 @@ object AppNotifier {
                 }
                 mgr.createNotificationChannel(ch)
             }
+            if (mgr.getNotificationChannel(LIVE_CHANNEL_ID) == null) {
+                val liveCh = NotificationChannel(
+                    LIVE_CHANNEL_ID,
+                    LIVE_CHANNEL_NAME,
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Live broadcast notifications, KPI shift alerts, and available app updates"
+                    enableVibration(true)
+                }
+                mgr.createNotificationChannel(liveCh)
+            }
         }
     }
 
     fun notifyEvent(context: Context, title: String, message: String, idOffset: Int = 0) {
+        postInternal(
+            context = context,
+            channelId = CHANNEL_ID,
+            priority = NotificationCompat.PRIORITY_DEFAULT,
+            useDefaults = false,
+            title = title,
+            message = message,
+            idOffset = idOffset,
+            openAction = ""
+        )
+    }
+
+    fun notifyLiveAlert(
+        context: Context,
+        title: String,
+        message: String,
+        idOffset: Int = 0,
+        openAction: String = "open_alerts"
+    ) {
+        postInternal(
+            context = context,
+            channelId = LIVE_CHANNEL_ID,
+            priority = NotificationCompat.PRIORITY_HIGH,
+            useDefaults = true,
+            title = title,
+            message = message,
+            idOffset = idOffset,
+            openAction = openAction
+        )
+    }
+
+    private fun postInternal(
+        context: Context,
+        channelId: String,
+        priority: Int,
+        useDefaults: Boolean,
+        title: String,
+        message: String,
+        idOffset: Int,
+        openAction: String
+    ) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
@@ -47,25 +102,29 @@ object AppNotifier {
             ensureChannel(context)
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                if (openAction.isNotBlank()) putExtra("open_action", openAction)
             }
+            val reqCode = if (idOffset > 0) idOffset else ((System.currentTimeMillis() % 10000).toInt() + 10)
             val pi = PendingIntent.getActivity(
                 context,
-                idOffset,
+                reqCode,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            val builder = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setPriority(priority)
                 .setContentIntent(pi)
-                .build()
+            if (useDefaults) {
+                builder.setDefaults(NotificationCompat.DEFAULT_ALL)
+            }
             val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val nid = 5200 + ((idOffset.takeIf { it > 0 } ?: (System.currentTimeMillis() % 1000).toInt()))
-            mgr.notify(nid, notif)
+            val nid = 5200 + (if (idOffset > 0) idOffset else (System.currentTimeMillis() % 1000).toInt())
+            mgr.notify(nid, builder.build())
         } catch (_: Exception) {}
     }
 }

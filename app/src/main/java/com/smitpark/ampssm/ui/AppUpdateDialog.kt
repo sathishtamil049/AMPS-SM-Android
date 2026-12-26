@@ -42,7 +42,8 @@ import java.io.File
 @Composable
 fun AppUpdateDialog(
     manifest: ServerApkManifest,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onLater: (() -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -107,7 +108,7 @@ fun AppUpdateDialog(
     }
 
     AlertDialog(
-        onDismissRequest = { if (!mandatory && !isDownloading) onDismiss() },
+        onDismissRequest = { if (!mandatory && !isDownloading) { onLater?.invoke(); onDismiss() } },
         properties = DialogProperties(
             dismissOnBackPress = !mandatory && !isDownloading,
             dismissOnClickOutside = !mandatory && !isDownloading
@@ -236,7 +237,7 @@ fun AppUpdateDialog(
         },
         dismissButton = {
             if (!mandatory && !isDownloading) {
-                TextButton(onClick = onDismiss) { Text("Later") }
+                TextButton(onClick = { onLater?.invoke(); onDismiss() }) { Text("Later") }
             }
         }
     )
