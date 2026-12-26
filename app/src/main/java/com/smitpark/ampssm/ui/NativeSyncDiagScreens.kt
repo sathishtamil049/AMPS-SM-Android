@@ -438,6 +438,10 @@ fun NativeDiagnosticsScreen(
                         },
                         accent = if (otgSnap.connected) AmpsSuccess else AmpsWarn
                     ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (otgSnap.hostSupported) "USB Host: Supported" else "USB Host: Unavailable", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsNavy)
+                            OutlinedButton(onClick = { devRefreshTick += 1 }) { Text("Refresh OTG", fontSize = 10.5.sp) }
+                        }
                         if (!otgSnap.hostSupported) {
                             Text("This Android device does not report USB Host (OTG) hardware support.", fontSize = 11.5.sp, color = AmpsMuted)
                         } else if (!otgSnap.connected) {
@@ -453,11 +457,6 @@ fun NativeDiagnosticsScreen(
                             }
                         }
                     }
-                } AmpsInk)
-                            }
-                        }
-                    }
-                }
                 item {
                     DiagSectionCard(
                         icon = "🧪",

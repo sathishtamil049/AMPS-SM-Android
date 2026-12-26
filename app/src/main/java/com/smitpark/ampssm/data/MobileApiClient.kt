@@ -1133,6 +1133,29 @@ class MobileApiClient(private val context: Context) {
         }
     }
 
+    data class OtpChallengeInfo(
+        val otpRequired: Boolean,
+        val challengeId: String,
+        val channels: List<String>,
+        val message: String
+    )
+
+    fun parseOtpChallenge(json: JSONObject): OtpChallengeInfo {
+        val req = json.optBoolean("otp_required", false)
+        val cid = json.optString("challenge_id", "").trim()
+        val arr = json.optJSONArray("available_channels")
+        val chans = mutableListOf<String>()
+        if (arr != null) {
+            for (i in 0 until arr.length()) chans.add(arr.optString(i))
+        }
+        return OtpChallengeInfo(
+            otpRequired = req && cid.isNotEmpty(),
+            challengeId = cid,
+            channels = chans,
+            message = json.optString("message", "OTP verification required")
+        )
+    }
+
     suspend fun checkAppUpdate(): Result<JSONObject> = withContext(Dispatchers.IO) {
         try {
             val (code, resp) = getJson("${getServerUrl()}/api/mobile/app-update", "")
