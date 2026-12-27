@@ -114,7 +114,7 @@ object AppNotifier {
             )
             val builder = NotificationCompat.Builder(context, channelId)
                 .setSmallIcon(R.drawable.ic_stat_amps)
-                .setColor(0xFF084C3D.toInt())
+                .setColor(0xFF005344.toInt())
                 .setLargeIcon(runCatching { BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_round) }.getOrNull())
                 .setContentTitle(title)
                 .setContentText(message)

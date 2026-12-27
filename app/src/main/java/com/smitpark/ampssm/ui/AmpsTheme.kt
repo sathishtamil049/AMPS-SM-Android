@@ -3,36 +3,40 @@ package com.smitpark.ampssm.ui
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-// Dark Dairy Green Design System (v3.8.0)
-val AmpsDairyGreen = Color(0xFF084C3D)       // Primary top bars & main CTAs
-val AmpsDairyGreenDark = Color(0xFF05382D)   // Deep status bar / gradient start
-val AmpsDairyGreenLight = Color(0xFF0D6E57)  // Secondary accent green
-val AmpsDairyGreenSoft = Color(0xFFE6F4F0)   // Soft green badge / chip fill
-val AmpsDairyGold = Color(0xFFF59E0B)        // Warm amber "+ Add Member" / highlight CTA
+// Modern Indian Dairy Management ERP Design Tokens (v3.8.3)
+val AmpsDairyGreen = Color(0xFF005344)       // Primary dark green toolbar & core brand
+val AmpsDairyGreenDark = Color(0xFF003D32)   // Deep status/nav bar & gradient anchor
+val AmpsDairyGreenLight = Color(0xFF08745A)  // Action green buttons & focus borders
+val AmpsDairyGreenSoft = Color(0xFFEAF5EA)   // Light green tinted badges, chips & tiles
+val AmpsDairyGold = Color(0xFFF59E0B)        // Warm amber highlight / "+ Add Member"
 val AmpsDairyGoldSoft = Color(0xFFFEF3C7)
 
-// Theme tokens mapped cleanly to the Dark Dairy Green visual language
-val AmpsNavy = Color(0xFF084C3D)
-val AmpsNavyLight = Color(0xFF0D6E57)
-val AmpsNavyDark = Color(0xFF05382D)
-val AmpsTeal = Color(0xFF084C3D)
-val AmpsTealDark = Color(0xFF05382D)
-val AmpsTealSoft = Color(0xFFE6F4F0)
-val AmpsMint = Color(0xFFA7F3D0)
-val AmpsBg = Color(0xFFF4F6F8)
+// Unified semantic tokens mapped cleanly across all screens
+val AmpsNavy = Color(0xFF005344)
+val AmpsNavyLight = Color(0xFF08745A)
+val AmpsNavyDark = Color(0xFF003D32)
+val AmpsTeal = Color(0xFF08745A)
+val AmpsTealDark = Color(0xFF005344)
+val AmpsTealSoft = Color(0xFFEAF5EA)
+val AmpsMint = Color(0xFFC7EED2)
+val AmpsBg = Color(0xFFF5F7F6)
 val AmpsSurface = Color(0xFFFFFFFF)
-val AmpsSurfaceAlt = Color(0xFFF1F5F3)
+val AmpsSurfaceAlt = Color(0xFFEAF5EA)
 val AmpsInk = Color(0xFF111827)
-val AmpsMuted = Color(0xFF6B7280)
-val AmpsBorder = Color(0xFFE2E8F0)
-val AmpsBorderSoft = Color(0xFFEEF2F1)
-val AmpsSuccess = Color(0xFF15803D)
-val AmpsSuccessSoft = Color(0xFFECFDF5)
+val AmpsMuted = Color(0xFF5B6763)
+val AmpsBorder = Color(0xFFDCE7E1)
+val AmpsBorderSoft = Color(0xFFEDF3F0)
+val AmpsSuccess = Color(0xFF08745A)
+val AmpsSuccessSoft = Color(0xFFEAF5EA)
 val AmpsWarn = Color(0xFFD97706)
 val AmpsWarnSoft = Color(0xFFFEF3C7)
 val AmpsWarnBorder = Color(0xFFFBBF24)
@@ -58,12 +62,19 @@ private val AmpsLightScheme = lightColorScheme(
     onSurface = AmpsInk,
     surfaceVariant = AmpsSurfaceAlt,
     onSurfaceVariant = AmpsMuted,
-    outline = Color(0xFFCBD5E1),
+    outline = Color(0xFFC7DDD2),
     outlineVariant = AmpsBorder,
     error = AmpsDanger,
     onError = Color.White,
     errorContainer = AmpsDangerSoft,
     onErrorContainer = Color(0xFF991B1B)
+)
+
+private val AmpsTypography = Typography(
+    titleLarge = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = AmpsInk),
+    titleMedium = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AmpsInk),
+    bodyMedium = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, color = AmpsInk),
+    labelMedium = TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AmpsMuted)
 )
 
 private val AmpsShapes = Shapes(
@@ -77,6 +88,7 @@ private val AmpsShapes = Shapes(
 fun AmpsTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = AmpsLightScheme,
+        typography = AmpsTypography,
         shapes = AmpsShapes,
         content = content
     )

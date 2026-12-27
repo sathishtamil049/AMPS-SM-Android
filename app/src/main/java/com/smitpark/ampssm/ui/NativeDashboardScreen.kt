@@ -164,7 +164,7 @@ fun NativeDashboardScreen(
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Quick Modules", fontWeight = FontWeight.Bold, color = AmpsDairyGreen, fontSize = 13.5.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            DashQuickTile("🥛", "Collection", Color(0xFFE6F4F0), AmpsDairyGreen, Modifier.weight(1f)) { onNavigate("purchase") }
+                            DashQuickTile("🥛", "Collection", AmpsDairyGreenSoft, AmpsDairyGreen, Modifier.weight(1f)) { onNavigate("purchase") }
                             DashQuickTile("👥", "Members", Color(0xFFEFF6FF), Color(0xFF1D4ED8), Modifier.weight(1f)) { onNavigate("members") }
                             DashQuickTile("📊", "Reports", Color(0xFFF3E8FF), Color(0xFF7C3AED), Modifier.weight(1f)) { onNavigate("reports") }
                         }
@@ -213,7 +213,7 @@ fun NativeDashboardScreen(
                                     modifier = Modifier.weight(1f).clickable { selectedDayIdx = if (selectedDayIdx == idx) -1 else idx }
                                 ) {
                                     Text("%.0f".format(Locale.US, tot), fontSize = 9.5.sp, fontWeight = if (selectedDayIdx == idx) FontWeight.Black else FontWeight.Bold, color = if (selectedDayIdx == idx) AmpsDairyGreen else AmpsInk)
-                                    if (pm > 0) Box(modifier = Modifier.width(if (selectedDayIdx == idx) 28.dp else 22.dp).height(pmAnimH).background(Color(0xFF10B981), RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp)))
+                                    if (pm > 0) Box(modifier = Modifier.width(if (selectedDayIdx == idx) 28.dp else 22.dp).height(pmAnimH).background(AmpsDairyGreenLight, RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp)))
                                     if (am > 0) Box(modifier = Modifier.width(if (selectedDayIdx == idx) 28.dp else 22.dp).height(amAnimH).background(AmpsDairyGreen))
                                     Text(d.optString("label"), fontSize = 9.5.sp, color = if (selectedDayIdx == idx) AmpsDairyGreen else AmpsMuted, fontWeight = if (selectedDayIdx == idx) FontWeight.Bold else FontWeight.Normal)
                                 }
@@ -235,7 +235,7 @@ fun NativeDashboardScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             Text("■ AM Shift", color = AmpsDairyGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text("■ PM Shift", color = Color(0xFF10B981), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("■ PM Shift", color = AmpsDairyGreenLight, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

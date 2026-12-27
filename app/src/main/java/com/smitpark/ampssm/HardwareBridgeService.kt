@@ -127,7 +127,7 @@ class HardwareBridgeService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_amps)
-            .setColor(0xFF084C3D.toInt())
+            .setColor(0xFF005344.toInt())
             .setLargeIcon(runCatching { BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher_round) }.getOrNull())
             .setContentTitle("AMPS-SM Hardware Connected")
             .setContentText(statusText)

@@ -396,7 +396,7 @@ fun AmpsTopToastHost(
             val bg = when {
                 ev.isError -> Color(0xFF991B1B)
                 ev.isWarning -> Color(0xFFB45309)
-                else -> Color(0xFF065F46)
+                else -> AmpsDairyGreen
             }
             val icon = when {
                 ev.isError -> "⚠"
@@ -538,7 +538,7 @@ fun AmpsLoadingCard(label: String = "Loading data...") {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            CircularProgressIndicator(color = AmpsTeal, strokeWidth = 3.dp, modifier = Modifier.size(30.dp))
+            CircularProgressIndicator(color = AmpsDairyGreen, trackColor = AmpsDairyGreenSoft, strokeWidth = 3.2.dp, modifier = Modifier.size(32.dp))
             Text(label, color = AmpsNavy, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
         }
     }
@@ -574,7 +574,7 @@ fun AmpsBlockingLoader(label: String?) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                CircularProgressIndicator(color = AmpsTeal, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+                CircularProgressIndicator(color = AmpsDairyGreen, trackColor = AmpsDairyGreenSoft, strokeWidth = 3.2.dp, modifier = Modifier.size(30.dp))
                 Column {
                     Text(label, color = AmpsNavy, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     Spacer(Modifier.height(2.dp))
@@ -582,5 +582,47 @@ fun AmpsBlockingLoader(label: String?) {
                 }
             }
         }
+    }
+}
+
+
+@Composable
+fun AmpsDairyCard(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, AmpsBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun AmpsPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = AmpsDairyGreenLight,
+            contentColor = Color.White
+        ),
+        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(48.dp)
+    ) {
+        Text(text, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
     }
 }

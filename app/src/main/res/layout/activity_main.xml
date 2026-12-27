@@ -2,7 +2,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#084C3D">
+    android:background="#005344">
 
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
         android:id="@+id/swipeRefresh"
@@ -23,7 +23,7 @@
         android:layout_gravity="top"
         android:indeterminate="false"
         android:max="100"
-        android:progressTint="#10B981"
+        android:progressTint="#08745A"
         android:visibility="gone" />
 
     <FrameLayout
@@ -49,7 +49,7 @@
             <ProgressBar
                 android:layout_width="22dp"
                 android:layout_height="22dp"
-                android:indeterminateTint="#A7F3D0" />
+                android:indeterminateTint="#EAF5EA" />
 
             <TextView
                 android:id="@+id/moduleLoaderText"
@@ -67,7 +67,7 @@
         android:id="@+id/splashOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#084C3D"
+        android:background="#005344"
         android:gravity="center"
         android:orientation="vertical"
         android:padding="28dp"
@@ -85,7 +85,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="AMPS-SM"
-            android:textColor="#A7F3D0"
+            android:textColor="#EAF5EA"
             android:textSize="26sp"
             android:textStyle="bold" />
 
@@ -94,14 +94,14 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="Automated Milk Procurement System"
-            android:textColor="#E6F4F0"
+            android:textColor="#EAF5EA"
             android:textSize="13sp" />
 
         <ProgressBar
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:layout_marginTop="24dp"
-            android:indeterminateTint="#A7F3D0" />
+            android:indeterminateTint="#EAF5EA" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -116,7 +116,7 @@
         android:id="@+id/errorOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#084C3D"
+        android:background="#005344"
         android:gravity="center"
         android:orientation="vertical"
         android:padding="28dp"
@@ -126,7 +126,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="AMPS-SM"
-            android:textColor="#A7F3D0"
+            android:textColor="#EAF5EA"
             android:textSize="26sp"
             android:textStyle="bold" />
 
@@ -135,7 +135,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="Automated Milk Procurement System"
-            android:textColor="#E6F4F0"
+            android:textColor="#EAF5EA"
             android:textSize="13sp" />
 
         <TextView
@@ -153,7 +153,7 @@
             android:layout_width="220dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
-            android:backgroundTint="#0D6E57"
+            android:backgroundTint="#08745A"
             android:text="Retry Connection"
             android:textColor="#FFFFFF" />
 
@@ -162,7 +162,7 @@
             android:layout_width="220dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:backgroundTint="#05382D"
+            android:backgroundTint="#003D32"
             android:text="Open Web Login"
             android:textColor="#FFFFFF" />
     </LinearLayout>
@@ -199,7 +199,7 @@
                 android:layout_height="wrap_content"
                 android:paddingBottom="6dp"
                 android:text="QUICK HARDWARE"
-                android:textColor="#084C3D"
+                android:textColor="#005344"
                 android:textSize="10sp"
                 android:textStyle="bold" />
 
@@ -208,7 +208,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="38dp"
                 android:layout_marginBottom="6dp"
-                android:background="#084C3D"
+                android:background="#005344"
                 android:gravity="center"
                 android:text="🌐 Web ERP"
                 android:textColor="#FFFFFF"
@@ -267,7 +267,7 @@
             android:id="@+id/btnLeftHwArrow"
             android:layout_width="26dp"
             android:layout_height="64dp"
-            android:background="#084C3D"
+            android:background="#005344"
             android:gravity="center"
             android:text="›"
             android:textColor="#FFFFFF"

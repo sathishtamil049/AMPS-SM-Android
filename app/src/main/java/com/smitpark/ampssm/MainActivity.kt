@@ -354,7 +354,7 @@ class MainActivity : AppCompatActivity() {
                     else -> "Scale"
                 }
                 chipScale.setBackgroundColor(when {
-                    isConn -> 0xFF15803D.toInt()
+                    isConn -> 0xFF08745A.toInt()
                     isReconn -> 0xFFD97706.toInt()
                     else -> 0xFFE2E8F0.toInt()
                 })
@@ -366,7 +366,7 @@ class MainActivity : AppCompatActivity() {
                     else -> "Analyser"
                 }
                 chipAnalyser.setBackgroundColor(when {
-                    isConn -> 0xFF15803D.toInt()
+                    isConn -> 0xFF08745A.toInt()
                     isReconn -> 0xFFD97706.toInt()
                     else -> 0xFFE2E8F0.toInt()
                 })
@@ -402,7 +402,7 @@ class MainActivity : AppCompatActivity() {
         chipBtPrinter.setBackgroundColor(
             when {
                 qCnt > 0 -> 0xFFB45309.toInt()
-                isUsb && pName.isNotBlank() -> 0xFF084C3D.toInt()
+                isUsb && pName.isNotBlank() -> 0xFF005344.toInt()
                 pName.isNotBlank() -> 0xFF0369A1.toInt()
                 else -> 0xFFE2E8F0.toInt()
             }
@@ -1018,11 +1018,11 @@ class MainActivity : AppCompatActivity() {
             splashOverlay.visibility = View.GONE
             moduleLoaderOverlay.visibility = View.GONE
             chipModeToggle.text = "🌐 Web ERP"
-            chipModeToggle.setBackgroundColor(0xFF084C3D.toInt())
+            chipModeToggle.setBackgroundColor(0xFF005344.toInt())
             chipModeToggle.setTextColor(0xFFFFFFFF.toInt())
         } else {
             chipModeToggle.text = "⚡ Native"
-            chipModeToggle.setBackgroundColor(0xFF0D6E57.toInt())
+            chipModeToggle.setBackgroundColor(0xFF08745A.toInt())
             chipModeToggle.setTextColor(0xFFFFFFFF.toInt())
         }
     }
