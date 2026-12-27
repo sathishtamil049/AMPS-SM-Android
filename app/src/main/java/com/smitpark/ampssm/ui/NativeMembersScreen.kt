@@ -141,6 +141,7 @@ fun NativeMembersScreen(
 
     var search by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("All") }
+    var roleFilter by remember { mutableStateOf("All") }
     var list by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusMgr = LocalFocusManager.current
@@ -190,6 +191,7 @@ fun NativeMembersScreen(
                 .put("community_other", m.communityOther)
                 .put("caste", m.caste)
                 .put("custom_fields_json", m.customFieldsJson)
+                .put("party_type", m.partyType)
         }
     }
 
@@ -219,13 +221,16 @@ fun NativeMembersScreen(
         }
     }
 
-    val filteredList = remember(search, statusFilter, list) {
+    val filteredList = remember(search, statusFilter, roleFilter, list) {
         val byStatus = if (statusFilter == "All") list else list.filter {
             it.optString("status", "Active").equals(statusFilter, ignoreCase = true)
         }
+        val byRole = if (roleFilter == "All") byStatus else byStatus.filter {
+            it.optString("party_type", "Producer").ifBlank { "Producer" }.equals(roleFilter, ignoreCase = true)
+        }
         val q = search.trim().lowercase(Locale.US)
-        if (q.isEmpty()) byStatus
-        else byStatus.filter { m ->
+        if (q.isEmpty()) byRole
+        else byRole.filter { m ->
             val blob = listOf(
                 m.optString("mem_code"),
                 m.optString("name"),
@@ -383,11 +388,26 @@ fun NativeMembersScreen(
                             Text("${filteredList.size} of ${list.size} producers", fontSize = 11.5.sp, color = AmpsMuted)
                         }
                         if (ui.auth.canAddRecord) {
-                            Button(
-                                onClick = { editTarget = null; showForm = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGold, contentColor = AmpsInk),
-                                shape = RoundedCornerShape(10.dp)
-                            ) { Text("+ Add Member", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = { editTarget = JSONObject().put("id", 0).put("party_type", "Buyer"); showForm = true },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) { Text("+ Buyer", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsDairyGreen) }
+                                Button(
+                                    onClick = { editTarget = null; showForm = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGold, contentColor = AmpsInk),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) { Text("+ Member", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold) }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        listOf("All" to "All Roles", "Producer" to "Producers", "Buyer" to "Buyers/Dairy", "Customer" to "Sales").forEach { (k, lbl) ->
+                            FilterChip(
+                                selected = roleFilter == k,
+                                onClick = { roleFilter = k },
+                                label = { Text(lbl, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold) }
+                            )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -499,7 +519,7 @@ private fun MemberFullFormDialog(
     onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
-    val isEdit = initial != null
+    val isEdit = (initial?.optInt("id", 0) ?: 0) > 0
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
 
     var memCode by remember { mutableStateOf(initial?.optString("mem_code") ?: "") }
@@ -509,6 +529,7 @@ private fun MemberFullFormDialog(
     var gender by remember { mutableStateOf(initial?.optString("gender")?.ifBlank { "Male" } ?: "Male") }
     var animalType by remember { mutableStateOf(initial?.optString("animal_type")?.ifBlank { "Cow" } ?: "Cow") }
     var status by remember { mutableStateOf(initial?.optString("status")?.ifBlank { "Active" } ?: "Active") }
+    var partyType by remember { mutableStateOf(initial?.optString("party_type")?.ifBlank { "Producer" } ?: "Producer") }
     var religion by remember { mutableStateOf(initial?.optString("religion") ?: "") }
     var religionOther by remember { mutableStateOf(initial?.optString("religion_other") ?: "") }
     var community by remember { mutableStateOf(initial?.optString("community") ?: "") }
@@ -608,6 +629,12 @@ private fun MemberFullFormDialog(
                     Spacer(Modifier.width(4.dp))
                     listOf("Cow", "Buffalo", "Mixed").forEach { a ->
                         FilterChip(selected = animalType == a, onClick = { animalType = a }, label = { Text(a, fontSize = 10.5.sp) })
+                    }
+                }
+                Text("Member / Party Role", fontWeight = FontWeight.SemiBold, color = AmpsMuted, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("Producer" to "Producer", "Buyer" to "Buyer (Dispatch)", "Customer" to "Customer (Sales)").forEach { (rk, rlbl) ->
+                        FilterChip(selected = partyType == rk, onClick = { partyType = rk }, label = { Text(rlbl, fontSize = 10.5.sp) })
                     }
                 }
                 Text("Status (Active members only eligible for transactions)", fontWeight = FontWeight.SemiBold, color = AmpsMuted, fontSize = 11.sp)
@@ -731,6 +758,7 @@ private fun MemberFullFormDialog(
                         put("gender", gender)
                         put("animal_type", animalType)
                         put("status", status)
+                        put("party_type", partyType)
                         put("religion", religion.trim())
                         put("religion_other", if (religion == "Others") religionOther.trim() else "")
                         put("community", community.trim())

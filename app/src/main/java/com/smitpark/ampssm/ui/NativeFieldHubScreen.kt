@@ -88,6 +88,7 @@ fun NativeFieldHubScreen(
     diagActions: HardwareDiagActions,
     resumeTick: Int = 0,
     notifAction: Pair<Int, String> = 0 to "",
+    navTabAction: Pair<Int, String> = 0 to "",
     onForceNativeForUpdate: () -> Unit = {},
     onRequestExitDialog: () -> Unit = {},
     onOpenWebView: () -> Unit,
@@ -127,6 +128,7 @@ fun NativeFieldHubScreen(
     var activeUpdateManifest by remember { mutableStateOf<ServerApkManifest?>(null) }
     var showUpdatePopup by remember { mutableStateOf(false) }
     var handledNotifActionSeq by remember { mutableIntStateOf(0) }
+    var handledNavTabSeq by remember { mutableIntStateOf(0) }
 
     suspend fun pollAppUpdateNow() {
         api.checkAppUpdate().onSuccess { j ->
@@ -217,6 +219,22 @@ fun NativeFieldHubScreen(
         if (ui.isLoggedIn) pollNotificationsNow()
     }
 
+    // Handle WebView Settings-only redirect back into native module tab
+    LaunchedEffect(navTabAction) {
+        val (seq, targetTab) = navTabAction
+        if (seq > 0 && seq != handledNavTabSeq && targetTab.isNotBlank()) {
+            handledNavTabSeq = seq
+            activeTab = targetTab
+        }
+    }
+
+    // Collect User Data + GPS Geo-Location for BOTH Society and Demo accounts on login & app resume
+    LaunchedEffect(ui.isLoggedIn, ui.auth.username, resumeTick) {
+        if (!ui.isLoggedIn) return@LaunchedEffect
+        val evType = if (resumeTick <= 1) "app_open" else "app_resume"
+        api.sendTelemetry(evType)
+    }
+
     // Handle tapping Android status-bar notification (open Update Dialog or Alerts Sheet directly)
     LaunchedEffect(notifAction) {
         val (seq, act) = notifAction
@@ -265,7 +283,7 @@ fun NativeFieldHubScreen(
         }
     }
 
-    val isMoreChild = activeTab in setOf("more", "reports", "rate_chart", "sms_logs", "sync", "diag")
+    val isMoreChild = activeTab in setOf("more", "reports", "rate_chart", "sms_logs", "sync", "diag", "dispatch", "product_sales", "product_sales_report", "product_stock", "profit_loss")
 
     LaunchedEffect(activeTab) {
         vm.setActiveHubTab(activeTab)
@@ -278,7 +296,7 @@ fun NativeFieldHubScreen(
             (activeTab == "rate_chart" && canRateChart) ||
             (activeTab == "sms_logs" && canSmsLogs) ||
             (activeTab == "sync" && canSync) ||
-            activeTab == "diag" ||
+            activeTab in setOf("diag", "dispatch", "product_sales", "product_sales_report", "product_stock", "profit_loss") ||
             activeTab == "more"
         if (!valid) {
             activeTab = primaryTabs.firstOrNull()?.key ?: "more"
@@ -412,7 +430,7 @@ fun NativeFieldHubScreen(
                     showFirstLoginQuickAuth = false
                 }
                 pendingLeaveTarget != null -> pendingLeaveTarget = null
-                activeTab in setOf("reports", "rate_chart", "sms_logs", "sync", "diag") -> activeTab = "more"
+                activeTab in setOf("reports", "rate_chart", "sms_logs", "sync", "diag", "dispatch", "product_sales", "product_sales_report", "product_stock", "profit_loss") -> activeTab = "more"
                 activeTab != "dashboard" && ui.auth.canAccessModule("dashboard") -> navigateTo("dashboard")
                 else -> onRequestExitDialog()
             }
@@ -627,7 +645,7 @@ fun NativeFieldHubScreen(
                 onDismissRequest = { confirmDemoReset = false },
                 containerColor = Color.White,
                 title = { Text("Reset Demo Sandbox?", fontWeight = FontWeight.Bold, color = AmpsWarn) },
-                text = { Text("This deletes your test milk entries, advances, and feed vouchers inside your isolated 48h sandbox and reloads fresh sample data.", color = AmpsInk, fontSize = 13.sp) },
+                text = { Text("This deletes your test milk entries, advances, and feed vouchers inside your isolated 7-day sandbox and reloads fresh sample data.", color = AmpsInk, fontSize = 13.sp) },
                 confirmButton = {
                     Button(colors = ButtonDefaults.buttonColors(containerColor = AmpsWarn), onClick = {
                         confirmDemoReset = false
@@ -865,7 +883,7 @@ fun NativeFieldHubScreen(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (activeTab in setOf("reports", "rate_chart", "sms_logs", "sync", "diag")) {
+                            if (activeTab in setOf("reports", "rate_chart", "sms_logs", "sync", "diag", "dispatch", "product_sales", "product_sales_report", "product_stock", "profit_loss")) {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
@@ -1083,6 +1101,24 @@ fun NativeFieldHubScreen(
                     "rate_chart" -> NativeRateChartScreen(vm = vm)
                     "sms_logs" -> NativeSmsLogsScreen(vm = vm)
                     "sync" -> NativeSyncCenterScreen(vm = vm, onExportBackup = onExportBackup)
+                    "dispatch" -> NativeDairyDispatchScreen(vm = vm, members = members)
+                    "product_sales" -> NativeProductSalesScreen(
+                        members = members,
+                        societyName = ui.auth.societyName,
+                        onPrintReceipt = onPrintReceipt,
+                        onOpenReport = { activeTab = "product_sales_report" },
+                        onOpenStock = { activeTab = "product_stock" }
+                    )
+                    "product_sales_report" -> NativeProductSalesReportScreen(
+                        societyName = ui.auth.societyName,
+                        onPrintReceipt = onPrintReceipt,
+                        onPrintHtmlA4 = onPrintHtmlA4
+                    )
+                    "product_stock" -> NativeProductStockScreen()
+                    "profit_loss" -> NativeProfitLossScreen(
+                        societyName = ui.auth.societyName,
+                        onPrintReceipt = onPrintReceipt
+                    )
                     "diag" -> NativeDiagnosticsScreen(vm = vm, actions = diagActions, initialTab = diagInitialTab)
                     "more" -> MoreModulesHub(
                         canReports = canReports,
@@ -1250,7 +1286,22 @@ private fun MoreModulesHub(
         }
 
         item {
-            MoreCard("🧪", "Machine & Weighing Setup", "Connect Analyzer, DPU, USB OTG & Weighing Scale", Color(0xFF0284C7)) { onOpen("diag_devices") }
+            MoreCard("🚚", "Dairy Dispatch / Bulk Sale", "Dispatch to Dairy, BMC or Company (Can / Tanker)", Color(0xFFEA580C)) { onOpen("dispatch") }
+        }
+        item {
+            MoreCard("🛍", "Milk & Product Sales", "Local dairy product sales, Quick Pay & 2\"/4\" slip", AmpsDairyGreenLight) { onOpen("product_sales") }
+        }
+        item {
+            MoreCard("📋", "Product Sales Report", "Item-wise & payment ledger with 2\"/4\"/A4 print", Color(0xFF0284C7)) { onOpen("product_sales_report") }
+        }
+        item {
+            MoreCard("📦", "Product Stock Management", "Dairy product inventory, Stock In/Out & ledger", Color(0xFF7C3AED)) { onOpen("product_stock") }
+        }
+        item {
+            MoreCard("💹", "Milk Profit & Loss Analytics", "Procurement vs Dispatch + Local Sales + Expenses", Color(0xFF15803D)) { onOpen("profit_loss") }
+        }
+        item {
+            MoreCard("🧪", "Hardware Diagnostics & Setup", "Connect Analyzer, DPU, USB OTG & Weighing Scale", Color(0xFF0284C7)) { onOpen("diag_devices") }
         }
         item {
             MoreCard("🖨", "Bluetooth & USB Thermal Printer", "Scan, pair & configure 2\" / 4\" receipt printer", Color(0xFFDC2626)) { onOpen("diag_printers") }
@@ -1284,7 +1335,7 @@ private fun MoreModulesHub(
             MoreCard("★", "Check for App Updates & PIN", "Self-hosted APK updates, security PIN & voice readout", Color(0xFF7C3AED)) { onOpen("diag_system") }
         }
         item {
-            MoreCard("🌐", "Open Web ERP Portal", "Full desktop-grade ERP inside the mobile app", AmpsDairyGreen) { onOpenWeb() }
+            MoreCard("⚙", "Web Settings (Admin Only)", "Restricted web view for ERP Settings configuration only", AmpsDairyGreen) { onOpenWeb() }
         }
 
         item {

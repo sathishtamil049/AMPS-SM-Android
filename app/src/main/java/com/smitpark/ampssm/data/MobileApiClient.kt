@@ -522,6 +522,7 @@ class MobileApiClient(private val context: Context) {
                     put("username", username.trim())
                     put("password", password)
                     if (otpChannel.isNotBlank()) put("otp_channel", otpChannel)
+                    GeoTelemetryHelper.attachToJson(context, this, "login")
                 }.toString()
                 val (code, resp) = postJson("${getServerUrl()}/api/mobile/login", body, null)
                 val j = safeParseJson(code, resp).getOrElse { return@withContext LoginResult.Error(it.message ?: "Login error") }
@@ -628,7 +629,8 @@ class MobileApiClient(private val context: Context) {
                         community = o.optString("community", ""),
                         communityOther = o.optString("community_other", ""),
                         caste = o.optString("caste", ""),
-                        customFieldsJson = o.optString("custom_fields_json", "{}")
+                        customFieldsJson = o.optString("custom_fields_json", "{}"),
+                        partyType = o.optString("party_type", "Producer").ifBlank { "Producer" }
                     )
                 )
             }
@@ -928,6 +930,7 @@ class MobileApiClient(private val context: Context) {
                 put("whatsapp_mobile", whatsappMobile.trim())
                 put("email", email.trim())
                 put("address", address.trim())
+                GeoTelemetryHelper.attachToJson(context, this, "demo_register")
             }.toString()
             val (code, resp) = postJson("${getServerUrl()}/api/mobile/demo-register", body, null)
             val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
@@ -1259,6 +1262,149 @@ class MobileApiClient(private val context: Context) {
             }
             val arr = j.optJSONArray("notifications") ?: JSONArray()
             Result.success(List(arr.length()) { arr.getJSONObject(it) })
+        } catch (e: Exception) {
+            Result.failure(friendlyNetworkException(e))
+        }
+    }
+
+    suspend fun sendTelemetry(eventType: String): Result<JSONObject> = withContext(Dispatchers.IO) {
+        val tok = getToken()
+        if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val payload = GeoTelemetryHelper.buildTelemetryJson(context, eventType)
+            val (code, resp) = postJson("${getServerUrl()}/api/mobile/telemetry", payload.toString(), tok)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(friendlyNetworkException(e))
+        }
+    }
+
+    suspend fun fetchDispatch(date: String = "", shift: String = ""): Result<JSONObject> = withContext(Dispatchers.IO) {
+        val tok = getToken()
+        if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val qs = buildList {
+                if (date.isNotBlank()) add("date=${URLEncoder.encode(date, "UTF-8")}")
+                if (shift.isNotBlank()) add("shift=${URLEncoder.encode(shift, "UTF-8")}")
+            }.joinToString("&")
+            val url = "${getServerUrl()}/api/mobile/dispatch" + if (qs.isNotEmpty()) "?$qs" else ""
+            val (code, resp) = getJson(url, tok)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(friendlyNetworkException(e))
+        }
+    }
+
+    suspend fun postDispatch(payload: JSONObject): Result<JSONObject> = withContext(Dispatchers.IO) {
+        val tok = getToken()
+        if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val (code, resp) = postJson("${getServerUrl()}/api/mobile/dispatch", payload.toString(), tok)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(friendlyNetworkException(e))
+        }
+    }
+
+    suspend fun fetchProductSales(
+        date: String = "",
+        dateFrom: String = "",
+        dateTo: String = "",
+        shift: String = "",
+        memCode: String = "",
+        item: String = ""
+    ): Result<JSONObject> = withContext(Dispatchers.IO) {
+        val tok = getToken()
+        if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val qs = buildList {
+                if (date.isNotBlank()) add("date=${URLEncoder.encode(date, "UTF-8")}")
+                if (dateFrom.isNotBlank()) add("date_from=${URLEncoder.encode(dateFrom, "UTF-8")}")
+                if (dateTo.isNotBlank()) add("date_to=${URLEncoder.encode(dateTo, "UTF-8")}")
+                if (shift.isNotBlank() && !shift.equals("ALL", true)) add("shift=${URLEncoder.encode(shift, "UTF-8")}")
+                if (memCode.isNotBlank()) add("mem_code=${URLEncoder.encode(memCode, "UTF-8")}")
+                if (item.isNotBlank() && !item.equals("All", true)) add("item=${URLEncoder.encode(item, "UTF-8")}")
+            }.joinToString("&")
+            val url = "${getServerUrl()}/api/mobile/product-sales" + if (qs.isNotEmpty()) "?$qs" else ""
+            val (code, resp) = getJson(url, tok)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(friendlyNetworkException(e))
+        }
+    }
+
+    suspend fun postProductSales(payload: JSONObject): Result<JSONObject> = withContext(Dispatchers.IO) {
+        val tok = getToken()
+        if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val (code, resp) = postJson("${getServerUrl()}/api/mobile/product-sales", payload.toString(), tok)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(friendlyNetworkException(e))
+        }
+    }
+
+    suspend fun fetchProductStock(): Result<JSONObject> = withContext(Dispatchers.IO) {
+        val tok = getToken()
+        if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val (code, resp) = getJson("${getServerUrl()}/api/mobile/product-stock", tok)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(friendlyNetworkException(e))
+        }
+    }
+
+    suspend fun postProductStock(payload: JSONObject): Result<JSONObject> = withContext(Dispatchers.IO) {
+        val tok = getToken()
+        if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val (code, resp) = postJson("${getServerUrl()}/api/mobile/product-stock", payload.toString(), tok)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            }
+            Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(friendlyNetworkException(e))
+        }
+    }
+
+    suspend fun fetchProfitLoss(dateFrom: String, dateTo: String, shift: String = "ALL"): Result<JSONObject> = withContext(Dispatchers.IO) {
+        val tok = getToken()
+        if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val qs = "date_from=${URLEncoder.encode(dateFrom, "UTF-8")}&date_to=${URLEncoder.encode(dateTo, "UTF-8")}&shift=${URLEncoder.encode(shift, "UTF-8")}"
+            val (code, resp) = getJson("${getServerUrl()}/api/mobile/profit-loss?$qs", tok)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            }
+            Result.success(j)
         } catch (e: Exception) {
             Result.failure(friendlyNetworkException(e))
         }

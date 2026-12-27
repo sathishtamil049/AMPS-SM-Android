@@ -134,7 +134,7 @@ class AmpsDatabaseMigrationTest {
 
         // Open via Room v3 migrations (no destructive fallback!)
         val migrated = Room.databaseBuilder(ctx, AmpsDatabase::class.java, testDbName)
-            .addMigrations(AmpsDatabase.MIGRATION_1_2, AmpsDatabase.MIGRATION_2_3, AmpsDatabase.MIGRATION_3_4)
+            .addMigrations(AmpsDatabase.MIGRATION_1_2, AmpsDatabase.MIGRATION_2_3, AmpsDatabase.MIGRATION_3_4, AmpsDatabase.MIGRATION_4_5)
             .build()
         try {
             val members = migrated.dao().getAllMembers()

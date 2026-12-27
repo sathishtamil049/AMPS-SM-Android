@@ -36,7 +36,8 @@ data class CachedMemberEntity(
     val community: String = "",
     val communityOther: String = "",
     val caste: String = "",
-    val customFieldsJson: String = "{}"
+    val customFieldsJson: String = "{}",
+    val partyType: String = "Producer"
 )
 
 @Entity(tableName = "cached_rate_matrix", indices = [Index(value = ["animalType", "fat", "snf"], unique = true)])

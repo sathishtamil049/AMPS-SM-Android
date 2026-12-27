@@ -1586,7 +1586,7 @@ fun NativeDiagnosticsScreen(
                     DiagSectionCard(
                         icon = "🛡️",
                         title = "Role, Permissions & Mode",
-                        subtitle = if (ui.auth.isDemo) "Isolated 48h Demo Sandbox" else "Live Society Account",
+                        subtitle = if (ui.auth.isDemo) "Isolated 7-Day Demo Sandbox" else "Live Society Account",
                         accent = if (ui.auth.isDemo) AmpsWarn else AmpsTeal
                     ) {
                         DiagKeyValueRow("Operator", "${ui.auth.fullName.ifBlank { ui.auth.username }} (${if (ui.auth.isDemo) "DEMO" else ui.auth.role.uppercase(Locale.US)})", AmpsInk)

@@ -165,12 +165,17 @@ fun NativeDashboardScreen(
                         Text("Quick Modules", fontWeight = FontWeight.Bold, color = AmpsDairyGreen, fontSize = 13.5.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             DashQuickTile("🥛", "Collection", AmpsDairyGreenSoft, AmpsDairyGreen, Modifier.weight(1f)) { onNavigate("purchase") }
-                            DashQuickTile("👥", "Members", Color(0xFFEFF6FF), Color(0xFF1D4ED8), Modifier.weight(1f)) { onNavigate("members") }
-                            DashQuickTile("📊", "Reports", Color(0xFFF3E8FF), Color(0xFF7C3AED), Modifier.weight(1f)) { onNavigate("reports") }
+                            DashQuickTile("🚚", "Dispatch", Color(0xFFFFF7E6), Color(0xFFEA580C), Modifier.weight(1f)) { onNavigate("dispatch") }
+                            DashQuickTile("🛍", "Prod Sales", Color(0xFFE6F7F5), AmpsDairyGreenLight, Modifier.weight(1f)) { onNavigate("product_sales") }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            DashQuickTile("👥", "Members", Color(0xFFEFF6FF), Color(0xFF1D4ED8), Modifier.weight(1f)) { onNavigate("members") }
                             DashQuickTile("🌾", "Cattle Feed", Color(0xFFFEF3C7), Color(0xFFB45309), Modifier.weight(1f)) { onNavigate("feed") }
-                            DashQuickTile("📈", "Rate Chart", Color(0xFFECFDF5), Color(0xFF15803D), Modifier.weight(1f)) { onNavigate("rate_chart") }
+                            DashQuickTile("📦", "Prod Stock", Color(0xFFF3E8FF), Color(0xFF7C3AED), Modifier.weight(1f)) { onNavigate("product_stock") }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            DashQuickTile("📊", "Reports", Color(0xFFEEF2FF), Color(0xFF4F46E5), Modifier.weight(1f)) { onNavigate("reports") }
+                            DashQuickTile("💹", "Profit/Loss", Color(0xFFECFDF5), Color(0xFF15803D), Modifier.weight(1f)) { onNavigate("profit_loss") }
                             DashQuickTile("⚙", "Hardware", Color(0xFFFEE2E2), Color(0xFFDC2626), Modifier.weight(1f)) { onNavigate("diag") }
                         }
                     }
@@ -182,6 +187,16 @@ fun NativeDashboardScreen(
                     DashKpiBox("PRODUCERS", "${s.optInt("members_count")}", AmpsDairyGreen, Modifier.weight(1f))
                     DashKpiBox("ADVANCE DUE", "₹${"%.0f".format(Locale.US, s.optDouble("advance_due"))}", AmpsDanger, Modifier.weight(1f))
                     DashKpiBox("FEED DUE", "₹${"%.0f".format(Locale.US, s.optDouble("cattle_feed_due"))}", AmpsWarn, Modifier.weight(1f))
+                }
+            }
+            item {
+                val tdDisp = s.optJSONObject("today_dispatch") ?: JSONObject()
+                val tdPs = s.optJSONObject("today_product_sales") ?: JSONObject()
+                val lowStk = s.optInt("low_stock_cnt", 0)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    DashKpiBox("DISPATCH", "${"%.1f".format(Locale.US, tdDisp.optDouble("ltr"))} L", Color(0xFFEA580C), Modifier.weight(1f))
+                    DashKpiBox("PROD SALES", "₹${"%.0f".format(Locale.US, tdPs.optDouble("amt"))}", AmpsDairyGreenLight, Modifier.weight(1f))
+                    DashKpiBox("LOW STOCK", "$lowStk items", if (lowStk > 0) AmpsDanger else AmpsDairyGreen, Modifier.weight(1f))
                 }
             }
 

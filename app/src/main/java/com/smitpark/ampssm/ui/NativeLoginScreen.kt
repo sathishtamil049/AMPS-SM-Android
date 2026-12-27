@@ -134,7 +134,7 @@ fun NativeLoginScreen(
 
     if (showGuideModal) {
         val steps = listOf(
-            "Step 1 · Demo vs Real ERP" to "Use 2-Day Demo for a preloaded sandbox with sample producers & rates, or sign in with your Society Admin/Operator account for live records.",
+            "Step 1 · Demo vs Real ERP" to "Use 7-Day Demo for a preloaded sandbox with sample producers & rates, or sign in with your Society Admin/Operator account for live records.",
             "Step 2 · OTP & Security" to "When Login OTP is enabled in ERP Settings, enter your 6-digit Email/WhatsApp OTP after password verification; otherwise sign in directly.",
             "Step 3 · OTG, Scale & Printer" to "Connect RS232/USB scales, milk analyzers, and Bluetooth thermal printers in Diagnostics, and check for server APK updates anytime."
         )
@@ -248,8 +248,8 @@ fun NativeLoginScreen(
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (modeKey) {
                         "demo_form" -> {
-                            Text("Request 2-Day Live Demo", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AmpsNavy)
-                            Text("Verify both Email link and WhatsApp OTP to unlock a 48-hour isolated sandbox.", fontSize = 12.sp, color = AmpsMuted)
+                            Text("Request 7-Day Live Demo", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AmpsNavy)
+                            Text("Verify both Email link and WhatsApp OTP to unlock a 7-day isolated sandbox.", fontSize = 12.sp, color = AmpsMuted)
 
                             OutlinedTextField(
                                 value = dName, onValueChange = { dName = it },
@@ -443,7 +443,7 @@ fun NativeLoginScreen(
                         }
 
                         "demo_done" -> {
-                            Text("🎉 2-Day Demo Active!", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AmpsSuccess)
+                            Text("🎉 7-Day Demo Active!", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AmpsSuccess)
                             Text("Your isolated 48-hour sandbox database is ready (also sent to Email & WhatsApp).", fontSize = 12.sp, color = AmpsMuted)
                             Card(colors = CardDefaults.cardColors(containerColor = AmpsSurfaceAlt), modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -534,7 +534,7 @@ if (loginOtpEnabled) {
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 ) {
-                                    Text("Request 2-Day Demo", color = AmpsNavy, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                                    Text("Request 7-Day Demo", color = AmpsNavy, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
                                 }
                             } else {
                                 OutlinedTextField(
@@ -573,7 +573,7 @@ if (loginOtpEnabled) {
                                 border = BorderStroke(1.2.dp, AmpsDairyGreen),
                                 modifier = Modifier.fillMaxWidth().height(46.dp)
                             ) {
-                                Text("🌐 Open Web App / Web Login", color = AmpsDairyGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("⚙ Open Web Settings Login", color = AmpsDairyGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

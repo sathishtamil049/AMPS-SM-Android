@@ -100,6 +100,7 @@ class MainActivity : AppCompatActivity() {
     private var lastTouchTrackMs: Long = 0L
     private val liveResumeTick = mutableIntStateOf(0)
     private val liveNotifAction = mutableStateOf(0 to "")
+    private val liveNavTabAction = mutableStateOf(0 to "")
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var cameraImageUri: Uri? = null
@@ -211,9 +212,9 @@ class MainActivity : AppCompatActivity() {
             nativeHwBar.visibility = View.GONE
             btnLeftHwArrow.text = "›"
             setNativeMode(!currentlyNative)
+            if (currentlyNative) webView.loadUrl("${getBaseServerUrl()}/settings")
         }
-        val startNative = (prefs.getString("ui_mode", "native") != "web")
-        setNativeMode(startNative)
+        setNativeMode(true)
 
         chipScale.setOnClickListener {
             nativeHwBar.visibility = View.GONE
@@ -648,19 +649,53 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(AndroidJsBridge(), "AndroidBridge")
 
         webView.webViewClient = object : WebViewClient() {
+            private fun mapWebPathToNativeTab(path: String): String? {
+                return when {
+                    path.startsWith("/dashboard") || path == "/" || path.startsWith("/home") -> "dashboard"
+                    path.startsWith("/procurement") -> "purchase"
+                    path.startsWith("/dairy-dispatch") -> "dispatch"
+                    path.startsWith("/product-sales-report") -> "product_sales_report"
+                    path.startsWith("/product-sales") -> "product_sales"
+                    path.startsWith("/product-stock") -> "product_stock"
+                    path.startsWith("/profit-loss") -> "profit_loss"
+                    path.startsWith("/members") -> "members"
+                    path.startsWith("/advances") -> "advances"
+                    path.startsWith("/cattle-feed") -> "feed"
+                    path.startsWith("/rate-chart") -> "rate_chart"
+                    path.startsWith("/reports") -> "reports"
+                    path.startsWith("/hw-diagnostics") -> "diag"
+                    else -> null
+                }
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
-                val base = getBaseServerUrl()
-                if (url == base || url == "$base/" || url == "$base/home") {
-                    view?.loadUrl("$base/procurement")
-                    return true
-                }
                 val low = url.lowercase()
                 if (low.startsWith("file:") || low.startsWith("content:") || low.startsWith("javascript:")) {
                     return true
                 }
                 if (url.startsWith("tel:") || url.startsWith("mailto:") || url.startsWith("whatsapp:")) {
                     try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
+                    return true
+                }
+                val uriPath = (request?.url?.path ?: "").lowercase()
+                val query = (request?.url?.query ?: "").lowercase()
+                // Allow ONLY Settings, Login/OTP/Logout, Print/Export, API, and Static assets inside WebView
+                val isAllowedWeb = uriPath.startsWith("/settings") ||
+                    uriPath.startsWith("/login") ||
+                    uriPath.startsWith("/logout") ||
+                    uriPath.startsWith("/api/") ||
+                    uriPath.startsWith("/static/") ||
+                    uriPath.startsWith("/demo/") ||
+                    query.contains("print_size=") ||
+                    query.contains("export=")
+                if (!isAllowedWeb) {
+                    val nativeTarget = mapWebPathToNativeTab(uriPath) ?: "dashboard"
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, "Web view is for Settings only — opening native screen", Toast.LENGTH_SHORT).show()
+                        setNativeMode(true)
+                        liveNavTabAction.value = (liveNavTabAction.value.first + 1) to nativeTarget
+                    }
                     return true
                 }
                 return false
@@ -681,6 +716,12 @@ class MainActivity : AppCompatActivity() {
                 CookieManager.getInstance().flush()
                 if (isAnySerialConnected("scale")) dispatchSerialStatusToWeb("scale", "connected:Active")
                 if (isAnySerialConnected("analyser")) dispatchSerialStatusToWeb("analyser", "connected:Active")
+                val p = try { Uri.parse(url ?: "").path?.lowercase().orEmpty() } catch (_: Exception) { "" }
+                if (nativeOverlay.visibility != View.VISIBLE && p.isNotEmpty() &&
+                    !p.startsWith("/settings") && !p.startsWith("/login") && !p.startsWith("/demo") && !p.contains("print")
+                ) {
+                    view?.loadUrl("${getBaseServerUrl()}/settings")
+                }
             }
 
             override fun onReceivedError(
@@ -993,6 +1034,12 @@ class MainActivity : AppCompatActivity() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             needed.add(Manifest.permission.CAMERA)
         }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 needed.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -1017,11 +1064,11 @@ class MainActivity : AppCompatActivity() {
         if (enabled) {
             splashOverlay.visibility = View.GONE
             moduleLoaderOverlay.visibility = View.GONE
-            chipModeToggle.text = "🌐 Web ERP"
+            chipModeToggle.text = "⚙ Web Settings"
             chipModeToggle.setBackgroundColor(0xFF005344.toInt())
             chipModeToggle.setTextColor(0xFFFFFFFF.toInt())
         } else {
-            chipModeToggle.text = "⚡ Native"
+            chipModeToggle.text = "⚡ Native App"
             chipModeToggle.setBackgroundColor(0xFF08745A.toInt())
             chipModeToggle.setTextColor(0xFFFFFFFF.toInt())
         }
@@ -1137,10 +1184,14 @@ class MainActivity : AppCompatActivity() {
                 notifAction = liveNotifAction.value,
                 onForceNativeForUpdate = { runOnUiThread { setNativeMode(true) } },
                 onRequestExitDialog = { runOnUiThread { showExitOrLogoutDialog(isLoginScreen = !nativeVm.ui.value.isLoggedIn) } },
-                onOpenWebView = { setNativeMode(false) },
+                navTabAction = liveNavTabAction.value,
+                onOpenWebView = {
+                    setNativeMode(false)
+                    webView.loadUrl("${getBaseServerUrl()}/settings")
+                },
                 onOpenWebLogin = {
                     setNativeMode(false)
-                    webView.loadUrl("${getBaseServerUrl()}/login")
+                    webView.loadUrl("${getBaseServerUrl()}/settings")
                 },
                 onRequestBiometric = { showBiometricUnlock() },
                 onPrintReceipt = { w, title, text -> executeDirectThermalPrint(w, title, text) },
