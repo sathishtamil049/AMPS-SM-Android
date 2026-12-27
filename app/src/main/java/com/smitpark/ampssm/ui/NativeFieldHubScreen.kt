@@ -1,5 +1,8 @@
 package com.smitpark.ampssm.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.StrokeCap
 import com.smitpark.ampssm.BuildConfig
 import com.smitpark.ampssm.data.AppUpdateManager
 import com.smitpark.ampssm.data.ServerApkManifest
@@ -86,6 +89,7 @@ fun NativeFieldHubScreen(
     resumeTick: Int = 0,
     notifAction: Pair<Int, String> = 0 to "",
     onForceNativeForUpdate: () -> Unit = {},
+    onRequestExitDialog: () -> Unit = {},
     onOpenWebView: () -> Unit,
     onOpenWebLogin: () -> Unit,
     onRequestBiometric: (() -> Unit)?,
@@ -101,8 +105,14 @@ fun NativeFieldHubScreen(
     val pendingCnt by vm.pendingCount.collectAsState()
     val lastActMs by vm.lastActivityMs.collectAsState()
 
-    var activeTab by remember { mutableStateOf("purchase") }
+    var activeTab by remember { mutableStateOf("dashboard") }
     var diagInitialTab by remember { mutableStateOf("devices") }
+    var showFirstLoginQuickAuth by remember { mutableStateOf(false) }
+    var quickAuthPinDraft by remember { mutableStateOf("") }
+    var quickAuthShowPin by remember { mutableStateOf(false) }
+    var pinNotSetShowPin by remember { mutableStateOf(false) }
+    var quickAuthBioEnabled by remember { mutableStateOf(api.isBiometricEnabled()) }
+    var wasLoggedIn by remember { mutableStateOf(ui.isLoggedIn) }
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmDemoReset by remember { mutableStateOf(false) }
     var idleRemainSec by remember { mutableIntStateOf(-1) }
@@ -225,6 +235,18 @@ fun NativeFieldHubScreen(
                 }
             }
         }
+    }
+
+    LaunchedEffect(ui.isLoggedIn) {
+        if (ui.isLoggedIn && !wasLoggedIn) {
+            if (ui.auth.canAccessModule("dashboard")) {
+                activeTab = "dashboard"
+            }
+            if (!api.isPinEnabled() && !api.hasCompletedQuickAuthPrompt()) {
+                showFirstLoginQuickAuth = true
+            }
+        }
+        wasLoggedIn = ui.isLoggedIn
     }
 
     val canReports = ui.auth.canAccessAny("reports", "procurement", "members")
@@ -380,6 +402,97 @@ fun NativeFieldHubScreen(
             return@AmpsTheme
         }
 
+        BackHandler(enabled = ui.isLoggedIn && !ui.isLocked) {
+            when {
+                showNotifDialog -> showNotifDialog = false
+                confirmLogout -> confirmLogout = false
+                confirmDemoReset -> confirmDemoReset = false
+                showFirstLoginQuickAuth -> {
+                    api.setCompletedQuickAuthPrompt(true)
+                    showFirstLoginQuickAuth = false
+                }
+                pendingLeaveTarget != null -> pendingLeaveTarget = null
+                activeTab in setOf("reports", "rate_chart", "sms_logs", "sync", "diag") -> activeTab = "more"
+                activeTab != "dashboard" && ui.auth.canAccessModule("dashboard") -> navigateTo("dashboard")
+                else -> onRequestExitDialog()
+            }
+        }
+
+        if (showFirstLoginQuickAuth) {
+            AlertDialog(
+                onDismissRequest = {
+                    api.setCompletedQuickAuthPrompt(true)
+                    showFirstLoginQuickAuth = false
+                },
+                containerColor = Color.White,
+                title = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Quick Login Setup", fontWeight = FontWeight.ExtraBold, color = AmpsDairyGreen, fontSize = 16.5.sp)
+                        Text("Set a 4-digit Security PIN & Fingerprint for instant unlock next time", fontSize = 11.5.sp, color = AmpsMuted)
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        FourDigitPinBoxes(
+                            pin = quickAuthPinDraft,
+                            onPinChange = { quickAuthPinDraft = it },
+                            showPin = quickAuthShowPin,
+                            onToggleShow = { quickAuthShowPin = !quickAuthShowPin },
+                            onAutoComplete = { p4 ->
+                                vm.savePin(p4)
+                                api.setBiometricEnabled(quickAuthBioEnabled)
+                                api.setCompletedQuickAuthPrompt(true)
+                                quickAuthPinDraft = ""
+                                showFirstLoginQuickAuth = false
+                                Toast.makeText(ctx, "4-digit Security PIN saved for quick unlock!", Toast.LENGTH_SHORT).show()
+                            }
+                        )
+                        if (onRequestBiometric != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    quickAuthBioEnabled = true
+                                    api.setBiometricEnabled(true)
+                                    onRequestBiometric()
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.2.dp, AmpsDairyGreen),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    if (quickAuthBioEnabled) "✓ Fingerprint Enabled (Tap to Test)" else "🔒 Enable Fingerprint Unlock",
+                                    color = AmpsDairyGreen,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = quickAuthPinDraft.length == 4,
+                        colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),
+                        shape = RoundedCornerShape(12.dp),
+                        onClick = {
+                            vm.savePin(quickAuthPinDraft)
+                            api.setBiometricEnabled(quickAuthBioEnabled)
+                            api.setCompletedQuickAuthPrompt(true)
+                            quickAuthPinDraft = ""
+                            showFirstLoginQuickAuth = false
+                            Toast.makeText(ctx, "Quick Login PIN & Fingerprint saved!", Toast.LENGTH_SHORT).show()
+                        }
+                    ) { Text("Save PIN") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        api.setCompletedQuickAuthPrompt(true)
+                        quickAuthPinDraft = ""
+                        showFirstLoginQuickAuth = false
+                    }) { Text("Skip for Now") }
+                }
+            )
+        }
+
         if (ui.pinNotSetDialog) {
             AlertDialog(
                 onDismissRequest = { vm.dismissPinNotSetDialog(); pinSetupDraft = "" },
@@ -392,13 +505,17 @@ fun NativeFieldHubScreen(
                             fontSize = 12.5.sp,
                             color = AmpsInk
                         )
-                        OutlinedTextField(
-                            value = pinSetupDraft,
-                            onValueChange = { pinSetupDraft = it.filter { ch -> ch.isDigit() }.take(6) },
-                            label = { Text("New Counter PIN (4–6 digits)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            modifier = Modifier.fillMaxWidth()
+                        FourDigitPinBoxes(
+                            pin = pinSetupDraft,
+                            onPinChange = { pinSetupDraft = it },
+                            showPin = pinNotSetShowPin,
+                            onToggleShow = { pinNotSetShowPin = !pinNotSetShowPin },
+                            onAutoComplete = { p4 ->
+                                vm.savePin(p4)
+                                pinSetupDraft = ""
+                                vm.dismissPinNotSetDialog()
+                                vm.lockNow()
+                            }
                         )
                     }
                 },
@@ -664,14 +781,14 @@ fun NativeFieldHubScreen(
                                                     }
                                                 }
                                             }
+                                            val kShift = kpi.optString("shift", "").uppercase(Locale.US)
+                                            val shiftTxt = if (kShift == "AM" || kShift == "PM") "$kShift Shift · " else "(AM %.1fL / PM %.1fL) · ".format(Locale.US, kpi.optDouble("am_litres", 0.0), kpi.optDouble("pm_litres", 0.0))
                                             Text(
-                                                "Avg FAT %.2f%% · SNF %.2f%% · Rate ₹%.2f/L (AM %.1fL / PM %.1fL)".format(
+                                                "${shiftTxt}Avg FAT %.2f%% · SNF %.2f%% · Rate ₹%.2f/L".format(
                                                     Locale.US,
                                                     kpi.optDouble("avg_fat", 0.0),
                                                     kpi.optDouble("avg_snf", 0.0),
-                                                    kpi.optDouble("avg_rate", 0.0),
-                                                    kpi.optDouble("am_litres", 0.0),
-                                                    kpi.optDouble("pm_litres", 0.0)
+                                                    kpi.optDouble("avg_rate", 0.0)
                                                 ),
                                                 fontSize = 10.5.sp,
                                                 color = AmpsNavy,
@@ -761,10 +878,12 @@ fun NativeFieldHubScreen(
                             }
                             val totalAlertBadge = serverNotifs.size + (if (activeUpdateManifest != null) 1 else 0)
                             val hasFreshAlert = unreadNotifCount > 0 || activeUpdateManifest != null
+                            // Bell Icon Button with compact count badge
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (hasFreshAlert) AmpsDairyGold else Color.White.copy(alpha = 0.18f))
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (hasFreshAlert) AmpsDairyGold.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.16f))
                                     .clickable {
                                         showNotifDialog = true
                                         liveAlertBanner = null
@@ -776,26 +895,83 @@ fun NativeFieldHubScreen(
                                             api.markNotificationIdsRead(serverNotifs.map { it.optString("id", "") })
                                             unreadNotifCount = 0
                                         }
-                                    }
-                                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    if (totalAlertBadge > 0) "Alerts ($totalAlertBadge)" else "Alerts",
-                                    color = if (hasFreshAlert) AmpsInk else Color.White,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                Canvas(modifier = Modifier.size(18.dp)) {
+                                    val w = size.width
+                                    val h = size.height
+                                    val st = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round)
+                                    // Bell dome
+                                    drawArc(
+                                        color = Color.White,
+                                        startAngle = 180f,
+                                        sweepAngle = 180f,
+                                        useCenter = false,
+                                        topLeft = Offset(w * 0.22f, h * 0.16f),
+                                        size = Size(w * 0.56f, h * 0.52f),
+                                        style = st
+                                    )
+                                    // Bell sides & base rim
+                                    drawLine(Color.White, Offset(w * 0.22f, h * 0.42f), Offset(w * 0.16f, h * 0.72f), st.width, StrokeCap.Round)
+                                    drawLine(Color.White, Offset(w * 0.78f, h * 0.42f), Offset(w * 0.84f, h * 0.72f), st.width, StrokeCap.Round)
+                                    drawLine(Color.White, Offset(w * 0.12f, h * 0.72f), Offset(w * 0.88f, h * 0.72f), st.width, StrokeCap.Round)
+                                    // Bell clapper
+                                    drawCircle(Color.White, radius = w * 0.08f, center = Offset(w * 0.5f, h * 0.86f))
+                                }
+                                if (totalAlertBadge > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(15.dp)
+                                            .clip(CircleShape)
+                                            .background(AmpsDairyGold),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            if (totalAlertBadge > 9) "9+" else "$totalAlertBadge",
+                                            color = AmpsInk,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
+                            // Padlock Icon Button
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color.White.copy(alpha = 0.18f))
-                                    .clickable { vm.lockNow() }
-                                    .padding(horizontal = 9.dp, vertical = 6.dp)
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .clickable { vm.lockNow() },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text("Lock", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                Canvas(modifier = Modifier.size(17.dp)) {
+                                    val w = size.width
+                                    val h = size.height
+                                    val st = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round)
+                                    // Shackle arch
+                                    drawArc(
+                                        color = Color.White,
+                                        startAngle = 180f,
+                                        sweepAngle = 180f,
+                                        useCenter = false,
+                                        topLeft = Offset(w * 0.26f, h * 0.12f),
+                                        size = Size(w * 0.48f, h * 0.46f),
+                                        style = st
+                                    )
+                                    // Lock body
+                                    drawRoundRect(
+                                        color = Color.White,
+                                        topLeft = Offset(w * 0.18f, h * 0.44f),
+                                        size = Size(w * 0.64f, h * 0.46f),
+                                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                                        style = st
+                                    )
+                                    // Keyhole dot
+                                    drawCircle(Color.White, radius = w * 0.07f, center = Offset(w * 0.50f, h * 0.66f))
+                                }
                             }
                             Box(
                                 modifier = Modifier

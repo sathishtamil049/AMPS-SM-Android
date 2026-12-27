@@ -435,11 +435,24 @@ fun NativeReportsScreen(
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = shiftDate, onValueChange = { shiftDate = it }, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = shiftDate,
+                                onValueChange = { shiftDate = it },
+                                label = { Text("Date", fontSize = 11.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1.2f)
+                            )
+                            Button(
+                                onClick = { loadShift() },
+                                colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.height(50.dp)
+                            ) { Text("Load", fontWeight = FontWeight.Bold) }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("AM", "PM", "ALL").forEach { s -> FilterChip(selected = shiftVal == s, onClick = { shiftVal = s }, label = { Text(s) }) }
-                            Spacer(Modifier.weight(1f))
-                            Button(onClick = { loadShift() }, colors = ButtonDefaults.buttonColors(containerColor = AmpsNavy)) { Text("Load") }
+                            listOf("AM", "PM", "ALL").forEach { s -> FilterChip(selected = shiftVal == s, onClick = { shiftVal = s }, label = { Text(s, fontSize = 11.sp) }) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                             FilterChip(selected = widthMode == "2inch", onClick = { widthMode = "2inch" }, label = { Text("2\" (384)", fontSize = 11.sp) })
@@ -478,12 +491,12 @@ fun NativeReportsScreen(
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(value = memCode, onValueChange = { memCode = it }, label = { Text("Member Code") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.weight(1f))
-                            OutlinedButton(onClick = { showPicker = true }, modifier = Modifier.height(52.dp)) { Text("Pick") }
+                            OutlinedTextField(value = memCode, onValueChange = { memCode = it }, label = { Text("Member ID", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(14.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.weight(1f))
+                            OutlinedButton(onClick = { showPicker = true }, shape = RoundedCornerShape(14.dp), modifier = Modifier.height(50.dp)) { Text("Pick", fontWeight = FontWeight.Bold) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(value = pFrom, onValueChange = { pFrom = it }, label = { Text("From") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = pTo, onValueChange = { pTo = it }, label = { Text("To") }, singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = pFrom, onValueChange = { pFrom = it }, label = { Text("From Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = pTo, onValueChange = { pTo = it }, label = { Text("To Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
                         }
                         Button(onClick = { loadProd() }, colors = ButtonDefaults.buttonColors(containerColor = AmpsNavy), modifier = Modifier.fillMaxWidth()) { Text("Load Producer Statement") }
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -524,8 +537,8 @@ fun NativeReportsScreen(
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(value = oFrom, onValueChange = { oFrom = it }, label = { Text("From") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = oTo, onValueChange = { oTo = it }, label = { Text("To") }, singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = oFrom, onValueChange = { oFrom = it }, label = { Text("From Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = oTo, onValueChange = { oTo = it }, label = { Text("To Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("BOTH", "AM", "PM").forEach { s -> FilterChip(selected = oShift == s, onClick = { oShift = s }, label = { Text(s) }) }

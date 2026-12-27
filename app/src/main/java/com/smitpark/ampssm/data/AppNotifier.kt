@@ -1,5 +1,6 @@
 package com.smitpark.ampssm.data
 
+import android.graphics.BitmapFactory
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -112,7 +113,9 @@ object AppNotifier {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val builder = NotificationCompat.Builder(context, channelId)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(R.drawable.ic_stat_amps)
+                .setColor(0xFF084C3D.toInt())
+                .setLargeIcon(runCatching { BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_round) }.getOrNull())
                 .setContentTitle(title)
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))

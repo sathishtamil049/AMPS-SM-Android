@@ -1,5 +1,6 @@
 package com.smitpark.ampssm
 
+import android.graphics.BitmapFactory
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -125,7 +126,9 @@ class HardwareBridgeService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_amps)
+            .setColor(0xFF084C3D.toInt())
+            .setLargeIcon(runCatching { BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher_round) }.getOrNull())
             .setContentTitle("AMPS-SM Hardware Connected")
             .setContentText(statusText)
             .setOngoing(true)

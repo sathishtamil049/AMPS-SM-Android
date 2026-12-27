@@ -567,13 +567,13 @@ if (loginOtpEnabled) {
 
                             HorizontalDivider(color = AmpsBorder)
 
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { showServerDlg = true }) {
-                                    Text("Server URL", color = AmpsNavy, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                                OutlinedButton(onClick = onOpenWebView, shape = RoundedCornerShape(8.dp)) {
-                                    Text("Web Login", color = AmpsNavy, fontSize = 12.sp)
-                                }
+                            OutlinedButton(
+                                onClick = onOpenWebView,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.2.dp, AmpsDairyGreen),
+                                modifier = Modifier.fillMaxWidth().height(46.dp)
+                            ) {
+                                Text("🌐 Open Web App / Web Login", color = AmpsDairyGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -582,7 +582,7 @@ if (loginOtpEnabled) {
             }
 
             Spacer(Modifier.height(10.dp))
-            Text(ui.serverUrl, color = Color(0xFF94A3B8), fontSize = 11.sp)
+            Text("🔒 Secured Dairy ERP Session", color = AmpsMuted, fontSize = 11.sp)
         }
     }
 }
@@ -755,4 +755,65 @@ fun NativePinLockCard(
             Text("🔒 Your dairy data is secure", color = AmpsMuted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
         }
     }
+}
+
+
+@Composable
+fun FourDigitPinBoxes(
+    pin: String,
+    onPinChange: (String) -> Unit,
+    showPin: Boolean,
+    onToggleShow: () -> Unit,
+    onAutoComplete: (String) -> Unit
+) {
+    BasicTextField(
+        value = pin,
+        onValueChange = { raw ->
+            val clean = raw.filter { it.isDigit() }.take(4)
+            onPinChange(clean)
+            if (clean.length == 4) {
+                onAutoComplete(clean)
+            }
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { if (pin.length == 4) onAutoComplete(pin) }),
+        decorationBox = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                repeat(4) { idx ->
+                    val ch = pin.getOrNull(idx)
+                    val active = idx == pin.length
+                    Box(
+                        modifier = Modifier
+                            .size(width = 48.dp, height = 52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (ch != null) AmpsDairyGreenSoft else Color(0xFFF9FAFB))
+                            .border(
+                                width = if (active || ch != null) 1.8.dp else 1.2.dp,
+                                color = if (active || ch != null) AmpsDairyGreen else AmpsBorder,
+                                shape = RoundedCornerShape(14.dp)
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = when {
+                                ch == null -> ""
+                                showPin -> ch.toString()
+                                else -> "●"
+                            },
+                            fontSize = if (showPin) 20.sp else 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = AmpsDairyGreen,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                TextButton(onClick = onToggleShow) {
+                    Text(if (showPin) "Hide" else "Show", fontSize = 11.sp, color = AmpsMuted, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    )
 }

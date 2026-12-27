@@ -1,5 +1,6 @@
 package com.smitpark.ampssm
 
+import com.smitpark.ampssm.data.MobileApiClient
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import android.Manifest
@@ -80,6 +81,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var errorText: TextView
 
     // Native Bottom Hardware Quick-Bar chips
+    private lateinit var nativeHwBar: LinearLayout
+    private lateinit var btnLeftHwArrow: TextView
     private lateinit var chipModeToggle: TextView
     private lateinit var chipScale: TextView
     private lateinit var chipAnalyser: TextView
@@ -144,10 +147,17 @@ class MainActivity : AppCompatActivity() {
         moduleLoaderText = findViewById(R.id.moduleLoaderText)
         errorOverlay = findViewById(R.id.errorOverlay)
         errorText = findViewById(R.id.errorText)
+        nativeHwBar = findViewById(R.id.nativeHwBar)
+        btnLeftHwArrow = findViewById(R.id.btnLeftHwArrow)
         chipModeToggle = findViewById(R.id.chipModeToggle)
         chipScale = findViewById(R.id.chipScale)
         chipAnalyser = findViewById(R.id.chipAnalyser)
         chipBtPrinter = findViewById(R.id.chipBtPrinter)
+        btnLeftHwArrow.setOnClickListener {
+            val open = nativeHwBar.visibility != View.VISIBLE
+            nativeHwBar.visibility = if (open) View.VISIBLE else View.GONE
+            btnLeftHwArrow.text = if (open) "‹" else "›"
+        }
 
         findViewById<Button>(R.id.btnRetry).setOnClickListener {
             errorOverlay.visibility = View.GONE
@@ -198,26 +208,36 @@ class MainActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
             }
+            nativeHwBar.visibility = View.GONE
+            btnLeftHwArrow.text = "›"
             setNativeMode(!currentlyNative)
         }
         val startNative = (prefs.getString("ui_mode", "native") != "web")
         setNativeMode(startNative)
 
         chipScale.setOnClickListener {
+            nativeHwBar.visibility = View.GONE
+            btnLeftHwArrow.text = "›"
             if (isAnySerialConnected("scale")) {
                 disconnectAllForKind("scale")
             } else {
-                showNativeSerialPicker("scale", 9600)
+                val sb = MobileApiClient(this).getScaleBaudPref().takeIf { it > 0 } ?: 9600
+                showNativeSerialPicker("scale", sb)
             }
         }
         chipAnalyser.setOnClickListener {
+            nativeHwBar.visibility = View.GONE
+            btnLeftHwArrow.text = "›"
             if (isAnySerialConnected("analyser")) {
                 disconnectAllForKind("analyser")
             } else {
-                showNativeSerialPicker("analyser", 2400)
+                val ab = MobileApiClient(this).getAnalyzerBaudPref().takeIf { it > 0 } ?: 2400
+                showNativeSerialPicker("analyser", ab)
             }
         }
         chipBtPrinter.setOnClickListener {
+            nativeHwBar.visibility = View.GONE
+            btnLeftHwArrow.text = "›"
             showBtPrinterPickerDialog(null)
         }
         updatePrinterChipLabel()
@@ -334,10 +354,11 @@ class MainActivity : AppCompatActivity() {
                     else -> "Scale"
                 }
                 chipScale.setBackgroundColor(when {
-                    isConn -> 0xFF16A34A.toInt()
+                    isConn -> 0xFF15803D.toInt()
                     isReconn -> 0xFFD97706.toInt()
-                    else -> 0xFFF3F4F6.toInt()
+                    else -> 0xFFE2E8F0.toInt()
                 })
+                chipScale.setTextColor(if (isConn || isReconn) 0xFFFFFFFF.toInt() else 0xFF111827.toInt())
             } else if (kind == "analyser") {
                 chipAnalyser.text = when {
                     isConn -> "🟢 Analyser"
@@ -345,10 +366,11 @@ class MainActivity : AppCompatActivity() {
                     else -> "Analyser"
                 }
                 chipAnalyser.setBackgroundColor(when {
-                    isConn -> 0xFF16A34A.toInt()
+                    isConn -> 0xFF15803D.toInt()
                     isReconn -> 0xFFD97706.toInt()
-                    else -> 0xFFF3F4F6.toInt()
+                    else -> 0xFFE2E8F0.toInt()
                 })
+                chipAnalyser.setTextColor(if (isConn || isReconn) 0xFFFFFFFF.toInt() else 0xFF111827.toInt())
             }
             val anyLive = isAnySerialConnected("scale") || isAnySerialConnected("analyser")
             if (anyLive) {
@@ -382,9 +404,10 @@ class MainActivity : AppCompatActivity() {
                 qCnt > 0 -> 0xFFB45309.toInt()
                 isUsb && pName.isNotBlank() -> 0xFF084C3D.toInt()
                 pName.isNotBlank() -> 0xFF0369A1.toInt()
-                else -> 0xFFF3F4F6.toInt()
+                else -> 0xFFE2E8F0.toInt()
             }
         )
+        chipBtPrinter.setTextColor(if (qCnt > 0 || pName.isNotBlank()) 0xFFFFFFFF.toInt() else 0xFF111827.toInt())
     }
 
     @SuppressLint("MissingPermission")
@@ -848,6 +871,11 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (::nativeHwBar.isInitialized && nativeHwBar.visibility == View.VISIBLE) {
+                    nativeHwBar.visibility = View.GONE
+                    btnLeftHwArrow.text = "›"
+                    return
+                }
                 if (::nativeOverlay.isInitialized && nativeOverlay.visibility == View.VISIBLE) {
                     showExitOrLogoutDialog(isLoginScreen = !nativeVm.ui.value.isLoggedIn)
                     return
@@ -991,9 +1019,11 @@ class MainActivity : AppCompatActivity() {
             moduleLoaderOverlay.visibility = View.GONE
             chipModeToggle.text = "🌐 Web ERP"
             chipModeToggle.setBackgroundColor(0xFF084C3D.toInt())
+            chipModeToggle.setTextColor(0xFFFFFFFF.toInt())
         } else {
             chipModeToggle.text = "⚡ Native"
             chipModeToggle.setBackgroundColor(0xFF0D6E57.toInt())
+            chipModeToggle.setTextColor(0xFFFFFFFF.toInt())
         }
     }
 
@@ -1106,6 +1136,7 @@ class MainActivity : AppCompatActivity() {
                 resumeTick = liveResumeTick.intValue,
                 notifAction = liveNotifAction.value,
                 onForceNativeForUpdate = { runOnUiThread { setNativeMode(true) } },
+                onRequestExitDialog = { runOnUiThread { showExitOrLogoutDialog(isLoginScreen = !nativeVm.ui.value.isLoggedIn) } },
                 onOpenWebView = { setNativeMode(false) },
                 onOpenWebLogin = {
                     setNativeMode(false)

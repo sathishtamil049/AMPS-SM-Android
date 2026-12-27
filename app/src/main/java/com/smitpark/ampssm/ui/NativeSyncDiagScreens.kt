@@ -259,6 +259,14 @@ fun NativeDiagnosticsScreen(
     var baudMenuOpen by remember { mutableStateOf(false) }
     var brandMenuOpen by remember { mutableStateOf(false) }
     var scaleMenuOpen by remember { mutableStateOf(false) }
+    var scaleBaudPref by remember { mutableIntStateOf(api.getScaleBaudPref()) }
+    var scaleBaudMenuOpen by remember { mutableStateOf(false) }
+    var scaleDataType by remember { mutableStateOf(api.getScaleDataType()) }
+    var analyzerDataType by remember { mutableStateOf(api.getAnalyzerDataType()) }
+    var consoleScaleBaudMenu by remember { mutableStateOf(false) }
+    var consoleAnalBaudMenu by remember { mutableStateOf(false) }
+    var sampleFrameInput by remember { mutableStateOf("") }
+    var decodedCheckResult by remember { mutableStateOf("") }
     var btState by remember { mutableStateOf(actions.getBluetoothStateText()) }
     var permState by remember { mutableStateOf(actions.getPermissionsSummary()) }
     var pairedBt by remember { mutableStateOf(actions.listPairedBt()) }
@@ -699,6 +707,37 @@ fun NativeDiagnosticsScreen(
                                                 api.setScaleConnMode(k)
                                                 scaleMenuOpen = false
                                                 vm.notifyBanner("Scale mode: $ttl", isError = false)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Scale Baud Rate Selector
+                            val curScaleBaud = HardwarePresets.BAUD_RATE_OPTIONS.firstOrNull { it.first == scaleBaudPref } ?: HardwarePresets.BAUD_RATE_OPTIONS[1]
+                            Text("Scale Baud Rate", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsInk)
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                HwSelectorRow(
+                                    icon = "⚡",
+                                    iconTint = AmpsSuccess,
+                                    title = curScaleBaud.second,
+                                    subtitle = curScaleBaud.third,
+                                    onClick = { scaleBaudMenuOpen = true }
+                                )
+                                DropdownMenu(expanded = scaleBaudMenuOpen, onDismissRequest = { scaleBaudMenuOpen = false }) {
+                                    HardwarePresets.BAUD_RATE_OPTIONS.forEach { (bVal, bLbl, bSub) ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(bLbl, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AmpsInk)
+                                                    Text(bSub, fontSize = 10.5.sp, color = AmpsMuted)
+                                                }
+                                            },
+                                            onClick = {
+                                                scaleBaudPref = bVal
+                                                api.setScaleBaudPref(bVal)
+                                                scaleBaudMenuOpen = false
+                                                vm.notifyBanner("Scale baud rate set: $bLbl", isError = false)
                                             }
                                         )
                                     }
@@ -1201,6 +1240,127 @@ fun NativeDiagnosticsScreen(
             // ==================== TAB 3: CONSOLE ====================
             "console" -> {
                 item {
+                    val scBaudLbl = HardwarePresets.BAUD_RATE_OPTIONS.firstOrNull { it.first == scaleBaudPref }?.second ?: "$scaleBaudPref bps"
+                    val anBaudLbl = HardwarePresets.BAUD_RATE_OPTIONS.firstOrNull { it.first == analyzerBaudPref }?.second ?: "$analyzerBaudPref bps"
+                    DiagSectionCard(
+                        icon = "🔬",
+                        title = "Baud Rate & Data Type Checker",
+                        subtitle = "Configure Scale & Analyzer baud rates and verify incoming frame format",
+                        accent = AmpsDairyGreen
+                    ) {
+                        // Scale Baud + Data Type
+                        Text("Weighing Scale → Baud Rate & Data Type", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmpsDairyGreen)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                OutlinedButton(onClick = { consoleScaleBaudMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Scale: $scBaudLbl ▾", fontSize = 11.sp, color = AmpsInk, maxLines = 1)
+                                }
+                                DropdownMenu(expanded = consoleScaleBaudMenu, onDismissRequest = { consoleScaleBaudMenu = false }) {
+                                    HardwarePresets.BAUD_RATE_OPTIONS.forEach { (bv, bl, _) ->
+                                        DropdownMenuItem(
+                                            text = { Text(bl, fontSize = 12.sp) },
+                                            onClick = { scaleBaudPref = bv; api.setScaleBaudPref(bv); consoleScaleBaudMenu = false }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            listOf("auto" to "Auto", "ascii" to "ASCII", "hex" to "HEX", "numeric" to "Numeric").forEach { (k, lbl) ->
+                                FilterChip(
+                                    selected = scaleDataType == k,
+                                    onClick = { scaleDataType = k; api.setScaleDataType(k) },
+                                    label = { Text(lbl, fontSize = 10.5.sp) }
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = AmpsBorderSoft)
+
+                        // Analyzer Baud + Data Type
+                        Text("Milk Analyzer → Baud Rate & Data Type", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmpsInfo)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                OutlinedButton(onClick = { consoleAnalBaudMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Analyzer: $anBaudLbl ▾", fontSize = 11.sp, color = AmpsInk, maxLines = 1)
+                                }
+                                DropdownMenu(expanded = consoleAnalBaudMenu, onDismissRequest = { consoleAnalBaudMenu = false }) {
+                                    HardwarePresets.BAUD_RATE_OPTIONS.forEach { (bv, bl, _) ->
+                                        DropdownMenuItem(
+                                            text = { Text(bl, fontSize = 12.sp) },
+                                            onClick = {
+                                                analyzerBaudPref = bv
+                                                api.setAnalyzerBaudPref(bv)
+                                                val cp = HardwarePresets.findPreset(analPreset)
+                                                api.setAnalyserPreset(cp.key, if (bv > 0) bv else cp.baud, cp.protocol)
+                                                consoleAnalBaudMenu = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            listOf("auto" to "Auto", "ascii" to "ASCII", "hex" to "HEX", "bcd_8" to "BCD-8", "brackets" to "((Brackets))").forEach { (k, lbl) ->
+                                FilterChip(
+                                    selected = analyzerDataType == k,
+                                    onClick = { analyzerDataType = k; api.setAnalyzerDataType(k) },
+                                    label = { Text(lbl, fontSize = 10.5.sp) }
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = AmpsBorderSoft)
+
+                        // Data Type Checker Tester
+                        OutlinedTextField(
+                            value = sampleFrameInput,
+                            onValueChange = { sampleFrameInput = it },
+                            label = { Text("Frame to check (leave blank = latest log)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = {
+                                val rawFrame = sampleFrameInput.trim().ifBlank { serialLogs.firstOrNull().orEmpty() }
+                                if (rawFrame.isBlank()) {
+                                    decodedCheckResult = "No frame available yet. Connect hardware or paste a sample frame."
+                                } else {
+                                    val hexBytes = rawFrame.toByteArray(Charsets.UTF_8).joinToString(" ") { "%02X".format(it) }
+                                    val isHexLike = Regex("^(?:[0-9a-fA-F]{2}[\\s:-]*){4,}$").matches(rawFrame)
+                                    val detected = when {
+                                        rawFrame.contains("((") -> "Bracketed ((...))"
+                                        isHexLike -> "HEX / BCD Byte Stream"
+                                        rawFrame.any { it.isLetter() } -> "ASCII Labeled Frame"
+                                        else -> "Numeric / Plain Serial"
+                                    }
+                                    val parsedAnal = HardwarePresets.parseAnalyserLine(rawFrame, if (analyzerDataType == "hex") "bcd_8" else analyzerDataType)
+                                    val numWt = Regex("[0-9]+(?:\\.[0-9]+)?").find(rawFrame)?.value
+                                    decodedCheckResult = buildString {
+                                        appendLine("Detected Format : $detected")
+                                        appendLine("Scale ($scBaudLbl / ${scaleDataType.uppercase(Locale.US)}) : Weight=${numWt ?: "--"}")
+                                        if (parsedAnal != null && !parsedAnal.waiting) {
+                                            appendLine("Analyzer ($anBaudLbl / ${analyzerDataType.uppercase(Locale.US)}) : FAT=${parsedAnal.fat} SNF=${parsedAnal.snf} CLR=${parsedAnal.clr} W=${parsedAnal.water}")
+                                        } else {
+                                            appendLine("Analyzer ($anBaudLbl / ${analyzerDataType.uppercase(Locale.US)}) : No FAT/SNF match")
+                                        }
+                                        append("HEX : ${hexBytes.take(72)}")
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Check Data Type & Decode", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+
+                        if (decodedCheckResult.isNotBlank()) {
+                            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                Text(decodedCheckResult, color = AmpsMint, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(10.dp))
+                            }
+                        }
+                    }
+                }
+                item {
                     DiagSectionCard(
                         icon = "⌨️",
                         title = "Live Raw Serial Terminal",
@@ -1446,33 +1606,11 @@ fun NativeDiagnosticsScreen(
 
                 item {
                     DiagSectionCard(
-                        icon = "🌐",
-                        title = "Server, Timeout & API Logs",
-                        subtitle = "HTTPS domain-locked • auto-retry on EOF stream drops",
+                        icon = "📶",
+                        title = "Network Timeout & API Diagnostics",
+                        subtitle = "Auto-retry on slow rural networks",
                         accent = AmpsInfo
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(value = urlDraft, onValueChange = { urlDraft = it }, label = { Text("Server URL") }, singleLine = true, modifier = Modifier.weight(1f))
-                            Button(
-                                onClick = {
-                                    val ok = vm.updateServerUrl(urlDraft)
-                                    serverPing = if (ok) "Saved: ${vm.ui.value.serverUrl}" else vm.ui.value.statusBanner
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = AmpsNavy),
-                                shape = RoundedCornerShape(9.dp)
-                            ) { Text("Save") }
-                        }
-                        Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Text(serverPing, fontSize = 11.sp, color = AmpsTeal, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 6.dp))
-                            OutlinedButton(onClick = {
-                                serverPing = "Pinging..."
-                                scope.launch {
-                                    api.checkHealth().onSuccess { (j, ms) ->
-                                        serverPing = "OK (${ms}ms) • ERP ${j.optString("version")} • DB: ${j.optString("database")}"
-                                    }.onFailure { serverPing = "FAIL: ${it.message}" }
-                                }
-                            }, shape = RoundedCornerShape(9.dp)) { Text("Ping Server", fontSize = 11.sp) }
-                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             listOf(15_000 to "Fast 15s", 25_000 to "Normal 25s", 45_000 to "Rural 45s").forEach { (ms, lbl) ->
                                 FilterChip(selected = timeoutMs == ms, onClick = { api.setReadTimeoutMs(ms); timeoutMs = ms }, label = { Text(lbl, fontSize = 10.5.sp) })

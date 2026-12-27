@@ -204,6 +204,21 @@ class MobileApiClient(private val context: Context) {
     fun getScaleConnMode(): String = prefs.getString("hw_scale_conn_mode", "manual") ?: "manual"
     fun setScaleConnMode(mode: String) { prefs.edit().putString("hw_scale_conn_mode", mode).apply() }
 
+    fun getScaleBaudPref(): Int = prefs.getInt("hw_scale_baud_pref", 9600)
+    fun setScaleBaudPref(baud: Int) { prefs.edit().putInt("hw_scale_baud_pref", baud).apply() }
+
+    fun getScaleDataType(): String = prefs.getString("hw_scale_data_type", "auto") ?: "auto"
+    fun setScaleDataType(dtype: String) { prefs.edit().putString("hw_scale_data_type", dtype).apply() }
+
+    fun getAnalyzerDataType(): String = prefs.getString("hw_analyzer_data_type", "auto") ?: "auto"
+    fun setAnalyzerDataType(dtype: String) { prefs.edit().putString("hw_analyzer_data_type", dtype).apply() }
+
+    fun hasCompletedQuickAuthPrompt(): Boolean = prefs.getBoolean("quick_auth_prompt_done", false)
+    fun setCompletedQuickAuthPrompt(done: Boolean) { prefs.edit().putBoolean("quick_auth_prompt_done", done).apply() }
+
+    fun isBiometricEnabled(): Boolean = prefs.getBoolean("biometric_quick_enabled", false)
+    fun setBiometricEnabled(enabled: Boolean) { prefs.edit().putBoolean("biometric_quick_enabled", enabled).apply() }
+
     fun getAnalyserPreset(): String = prefs.getString("analyser_preset", "eko_continuous") ?: "eko_continuous"
     fun getAnalyserProtocol(): String = prefs.getString("analyser_protocol", "ascii_cont") ?: "ascii_cont"
     fun getAnalyserBaud(): Int = prefs.getInt("analyser_baud", 2400)
