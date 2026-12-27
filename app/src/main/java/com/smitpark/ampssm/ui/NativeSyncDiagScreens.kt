@@ -774,7 +774,7 @@ fun NativeDiagnosticsScreen(
                                         vm.onQtyChanged("12.50")
                                         vm.onFatChanged("4.50")
                                         vm.onSnfChanged("8.55")
-                                        vm.appendSerialLog("DEMO -> FAT:4.50 SNF:8.55 CLR:28.5 WT:12.50L")
+                                        vm.appendSerialLog("DEMO", "FAT:4.50 SNF:8.55 CLR:28.5 WT:12.50L")
                                         vm.notifyBanner("Demo telemetry pushed to Collection screen (4.50 / 8.55 / 12.50 L)", isError = false)
                                     } else {
                                         actions.connectDefaultHardware()
