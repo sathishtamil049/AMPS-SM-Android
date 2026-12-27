@@ -380,7 +380,7 @@ class MainActivity : AppCompatActivity() {
         chipBtPrinter.setBackgroundColor(
             when {
                 qCnt > 0 -> 0xFFB45309.toInt()
-                isUsb && pName.isNotBlank() -> 0xFF4F46E5.toInt()
+                isUsb && pName.isNotBlank() -> 0xFF084C3D.toInt()
                 pName.isNotBlank() -> 0xFF0369A1.toInt()
                 else -> 0xFFF3F4F6.toInt()
             }
@@ -990,10 +990,10 @@ class MainActivity : AppCompatActivity() {
             splashOverlay.visibility = View.GONE
             moduleLoaderOverlay.visibility = View.GONE
             chipModeToggle.text = "🌐 Web ERP"
-            chipModeToggle.setBackgroundColor(0xFF4F46E5.toInt())
+            chipModeToggle.setBackgroundColor(0xFF084C3D.toInt())
         } else {
             chipModeToggle.text = "⚡ Native"
-            chipModeToggle.setBackgroundColor(0xFF0D9488.toInt())
+            chipModeToggle.setBackgroundColor(0xFF0D6E57.toInt())
         }
     }
 

@@ -20,22 +20,34 @@ data class ParsedAnalyserFrame(
 
 object HardwarePresets {
     val ANALYSER_PRESETS = listOf(
-        AnalyserPreset("lacto_scan", "Lacto Scan", 9600, "ascii", "ASCII (FAT+SNF+CLR+Water)"),
+        AnalyserPreset("universal_auto", "Universal Auto-Detect", 9600, "auto", "Automatically decode any machine brand telemetry"),
+        AnalyserPreset("reil_dpmcu", "REIL (EMA-SL / EMAT / DPMCU)", 2400, "auto", "Rajasthan Electronics Analyzers & Collection Units"),
+        AnalyserPreset("lacto_scan", "Lactoscan (Milkotronic)", 9600, "ascii", "Lactoscan SA, MCC, Combo, Mini Series"),
+        AnalyserPreset("eko_continuous", "Ekomilk (Bulteh 2000)", 2400, "ascii_cont", "Ekomilk Total, Ultra, Horizon, Bond"),
+        AnalyserPreset("everest_julie", "Everest / REIL / Julie", 9600, "auto", "Everest, REIL, Julie Z7 Analyzers"),
+        AnalyserPreset("merry_dairy", "Merry Dairy / DudhVyapar", 9600, "auto", "Merry Dairy, Merry G, Merry Star & Prompt"),
+        AnalyserPreset("essec", "Essae (Solar / MA Series)", 9600, "brackets", "Essae Solar, MA, Milk Star Series"),
+        AnalyserPreset("master_eco", "Master Eco / Master Pro", 2400, "auto", "Master Eco, Pro, Classic, LM2 Series"),
         AnalyserPreset("lacto_advance", "Lacto Advance", 9600, "ascii", "ASCII (FAT+SNF+CLR+Water)"),
-        AnalyserPreset("eko_pro", "Eko / Eko Pro", 1200, "bcd_8", "8-byte BCD hex (FAT+SNF+CLR+Water)"),
-        AnalyserPreset("eko_double_emt", "Eko Double (EMT)", 1200, "bcd_stream", "BCD hex stream (FAT+SNF+CLR+Water)"),
-        AnalyserPreset("eko_continuous", "Eko Continuous", 2400, "ascii_cont", "Continuous ASCII (FAT+SNF+CLR+Water)"),
-        AnalyserPreset("essec", "Essec", 9600, "brackets", "Brackets ((...)) (FAT+SNF+CLR+Water)"),
-        AnalyserPreset("other_1200", "Other 1200", 1200, "auto", "Auto (FAT+SNF+CLR+Water)"),
-        AnalyserPreset("other_2400", "Other 2400", 2400, "auto", "Auto (FAT+SNF+CLR+Water)"),
-        AnalyserPreset("other_4800", "Other 4800", 4800, "auto", "Auto (FAT+SNF+CLR+Water)"),
-        AnalyserPreset("other_9600", "Other 9600", 9600, "auto", "Auto (FAT+SNF+CLR+Water)"),
-        AnalyserPreset("other_19200", "Other 19200", 19200, "auto", "Auto (FAT+SNF+CLR+Water)")
+        AnalyserPreset("eko_pro", "Eko / Eko Pro (BCD)", 1200, "bcd_8", "8-byte BCD hex (FAT+SNF+CLR+Water)"),
+        AnalyserPreset("eko_double_emt", "Eko Double (EMT)", 1200, "bcd_stream", "BCD hex stream (FAT+SNF+CLR+Water)")
+    )
+
+    val BAUD_RATE_OPTIONS = listOf(
+        Triple(0, "Universal Auto-Detect", "Recommended: Auto-detect machine speed (9600/2400 bps)"),
+        Triple(9600, "9600 bps", "Standard Speed (Most widely used in dairy)"),
+        Triple(2400, "2400 bps", "Ultra Slow Serial (2400 Baud Rate)"),
+        Triple(4800, "4800 bps", "Slow Speed (4800 Baud Rate)"),
+        Triple(1200, "1200 bps", "Vintage Serial Speed (1200 Baud Rate)"),
+        Triple(19200, "19200 bps", "High Speed Serial (19200 Baud)"),
+        Triple(38400, "38400 bps", "Very High Speed Serial (38400 Baud)"),
+        Triple(57600, "57600 bps", "Ultra Speed Serial (57600 Baud)"),
+        Triple(115200, "115200 bps", "Maximum Speed Serial (115200 Baud)")
     )
 
     fun findPreset(key: String): AnalyserPreset =
         ANALYSER_PRESETS.firstOrNull { it.key.equals(key, ignoreCase = true) }
-            ?: ANALYSER_PRESETS[4] // Eko Continuous (2400)
+            ?: ANALYSER_PRESETS[0] // Universal Auto-Detect
 
     fun normalizeMilkType(raw: String?): String {
         return when (raw?.trim()?.lowercase(Locale.US)) {

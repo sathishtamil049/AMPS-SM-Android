@@ -1,5 +1,9 @@
 package com.smitpark.ampssm.ui
 
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.mutableIntStateOf
 import com.smitpark.ampssm.BuildConfig
@@ -236,7 +240,8 @@ fun NativeSyncCenterScreen(
 @Composable
 fun NativeDiagnosticsScreen(
     vm: NativeProcurementViewModel,
-    actions: HardwareDiagActions
+    actions: HardwareDiagActions,
+    initialTab: String = "devices"
 ) {
     val ctx = LocalContext.current
     val api = remember { MobileApiClient(ctx) }
@@ -244,7 +249,16 @@ fun NativeDiagnosticsScreen(
     val ui by vm.ui.collectAsState()
     val serialLogs by vm.serialLogs.collectAsState()
 
-    var diagTab by remember { mutableStateOf("devices") } // devices | printers | console | system
+    var diagTab by remember(initialTab) { mutableStateOf(initialTab) } // devices | printers | console | system
+    var analyzerConnMode by remember { mutableStateOf(api.getAnalyzerConnMode()) }
+    var analyzerBaudPref by remember { mutableIntStateOf(api.getAnalyzerBaudPref()) }
+    var scaleConnMode by remember { mutableStateOf(api.getScaleConnMode()) }
+    var demoTestMode by remember { mutableStateOf(false) }
+    var showInlineConsole by remember { mutableStateOf(false) }
+    var connMenuOpen by remember { mutableStateOf(false) }
+    var baudMenuOpen by remember { mutableStateOf(false) }
+    var brandMenuOpen by remember { mutableStateOf(false) }
+    var scaleMenuOpen by remember { mutableStateOf(false) }
     var btState by remember { mutableStateOf(actions.getBluetoothStateText()) }
     var permState by remember { mutableStateOf(actions.getPermissionsSummary()) }
     var pairedBt by remember { mutableStateOf(actions.listPairedBt()) }
@@ -434,6 +448,412 @@ fun NativeDiagnosticsScreen(
         when (diagTab) {
             // ==================== TAB 1: DEVICES ====================
             "devices" -> {
+                // 1) Enable Machine Auto-Data Capture Toggle Card
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AmpsBorder),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(AmpsDairyGreenSoft),
+                                contentAlignment = Alignment.Center
+                            ) { Text("⟳", fontSize = 18.sp, color = AmpsDairyGreen, fontWeight = FontWeight.Bold) }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Enable Machine Auto-Data Capture", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AmpsInk)
+                                Text("Auto-fetch FAT, SNF and Weight directly from machine", fontSize = 10.5.sp, color = AmpsMuted)
+                            }
+                            Switch(
+                                checked = autoConn,
+                                onCheckedChange = { enabled ->
+                                    autoConn = enabled
+                                    actions.setAutoConnectHw(enabled)
+                                    vm.notifyBanner(if (enabled) "Auto-Data Capture enabled" else "Auto-Data Capture paused", isError = false)
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = AmpsDairyGreen
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // 2) Milk Analyzer / DPU Setup Card
+                item {
+                    val connOptions = listOf(
+                        Triple("bt_spp", "Bluetooth SPP", "Wireless Bluetooth Serial Connection (SPP)"),
+                        Triple("usb_otg", "USB OTG Serial", "Direct USB OTG Cable (UART/CDC)"),
+                        Triple("wifi_tcp", "WiFi / TCP Socket", "Connect to DPU Hotspot (192.168.4.1 Client)"),
+                        Triple("wifi_push", "WiFi Server (DPU Push)", "DPU sends data directly to Phone (Port 8080)")
+                    )
+                    val curConn = connOptions.firstOrNull { it.first == analyzerConnMode } ?: connOptions.first()
+                    val curBaud = HardwarePresets.BAUD_RATE_OPTIONS.firstOrNull { it.first == analyzerBaudPref } ?: HardwarePresets.BAUD_RATE_OPTIONS.first()
+                    val curBrand = HardwarePresets.findPreset(analPreset)
+
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AmpsBorder),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Milk Analyzer / DPU Setup", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = Color(0xFF0284C7))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (analLive) AmpsSuccessSoft else AmpsDangerSoft)
+                                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        if (analLive) "● Connected" else "● Not Connected",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (analLive) AmpsSuccess else AmpsDanger
+                                    )
+                                }
+                            }
+
+                            Text("Connection Mode", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsInk)
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                HwSelectorRow(
+                                    icon = when (curConn.first) {
+                                        "usb_otg" -> "🔧"
+                                        "wifi_tcp", "wifi_push" -> "☁"
+                                        else -> "ᛒ"
+                                    },
+                                    iconTint = when (curConn.first) {
+                                        "usb_otg" -> Color(0xFFD97706)
+                                        "wifi_tcp" -> Color(0xFF7C3AED)
+                                        "wifi_push" -> AmpsDairyGreen
+                                        else -> Color(0xFF2563EB)
+                                    },
+                                    title = curConn.second,
+                                    subtitle = curConn.third,
+                                    onClick = { connMenuOpen = true }
+                                )
+                                DropdownMenu(expanded = connMenuOpen, onDismissRequest = { connMenuOpen = false }) {
+                                    connOptions.forEach { (k, ttl, sub) ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(ttl, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AmpsInk)
+                                                    Text(sub, fontSize = 10.5.sp, color = AmpsMuted)
+                                                }
+                                            },
+                                            onClick = {
+                                                analyzerConnMode = k
+                                                api.setAnalyzerConnMode(k)
+                                                connMenuOpen = false
+                                                vm.notifyBanner("Analyzer mode: $ttl", isError = false)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Text("Baud Rate", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsInk)
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                HwSelectorRow(
+                                    icon = "⚡",
+                                    iconTint = AmpsSuccess,
+                                    title = curBaud.second,
+                                    subtitle = curBaud.third,
+                                    onClick = { baudMenuOpen = true }
+                                )
+                                DropdownMenu(expanded = baudMenuOpen, onDismissRequest = { baudMenuOpen = false }) {
+                                    HardwarePresets.BAUD_RATE_OPTIONS.forEach { (bVal, bLbl, bSub) ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(bLbl, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AmpsInk)
+                                                    Text(bSub, fontSize = 10.5.sp, color = AmpsMuted)
+                                                }
+                                            },
+                                            onClick = {
+                                                analyzerBaudPref = bVal
+                                                api.setAnalyzerBaudPref(bVal)
+                                                val effBaud = if (bVal > 0) bVal else curBrand.baud
+                                                api.setAnalyserPreset(curBrand.key, effBaud, curBrand.protocol)
+                                                baudMenuOpen = false
+                                                vm.notifyBanner("Baud rate set: $bLbl", isError = false)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Text("Machine Protocol / Brand", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsInk)
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                HwSelectorRow(
+                                    icon = "🧪",
+                                    iconTint = AmpsDairyGreen,
+                                    title = curBrand.label,
+                                    subtitle = curBrand.dataLabel,
+                                    onClick = { brandMenuOpen = true }
+                                )
+                                DropdownMenu(expanded = brandMenuOpen, onDismissRequest = { brandMenuOpen = false }) {
+                                    HardwarePresets.ANALYSER_PRESETS.forEach { p ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(p.label, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AmpsInk)
+                                                    Text(p.dataLabel, fontSize = 10.5.sp, color = AmpsMuted)
+                                                }
+                                            },
+                                            onClick = {
+                                                analPreset = p.key
+                                                val effBaud = if (analyzerBaudPref > 0) analyzerBaudPref else p.baud
+                                                api.setAnalyserPreset(p.key, effBaud, p.protocol)
+                                                brandMenuOpen = false
+                                                vm.notifyBanner("Protocol: ${p.label} ($effBaud baud)", isError = false)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3) Weighing Scale / Balance Setup Card
+                item {
+                    val scaleOptions = listOf(
+                        Triple("combined_dpu", "Same as Analyzer (Combined DPU)", "Single Bluetooth / serial port for Analyzer & Weight"),
+                        Triple("bt_scale", "Separate Bluetooth Scale", "Independent Bluetooth Weighing Scale"),
+                        Triple("usb_scale", "USB OTG Cable", "Connect Scale directly via USB cable"),
+                        Triple("manual", "None / Manual Entry", "Do not connect scale (Type weight manually)")
+                    )
+                    val curScaleMode = scaleOptions.firstOrNull { it.first == scaleConnMode } ?: scaleOptions.last()
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AmpsBorder),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Weighing Scale / Balance Setup", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = AmpsSuccess)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (scaleLive) AmpsSuccessSoft else AmpsSurfaceAlt)
+                                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        if (scaleLive) "● Connected" else if (scaleConnMode == "manual") "✎ Manual Entry Active" else "● Disconnected",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (scaleLive) AmpsSuccess else AmpsMuted
+                                    )
+                                }
+                            }
+                            Text("Connection Mode", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsInk)
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                HwSelectorRow(
+                                    icon = when (curScaleMode.first) {
+                                        "combined_dpu" -> "✓"
+                                        "bt_scale" -> "ᛒ"
+                                        "usb_scale" -> "🔧"
+                                        else -> "✎"
+                                    },
+                                    iconTint = when (curScaleMode.first) {
+                                        "combined_dpu" -> AmpsSuccess
+                                        "bt_scale" -> Color(0xFF2563EB)
+                                        "usb_scale" -> Color(0xFFD97706)
+                                        else -> AmpsDairyGreen
+                                    },
+                                    title = curScaleMode.second,
+                                    subtitle = curScaleMode.third,
+                                    onClick = { scaleMenuOpen = true }
+                                )
+                                DropdownMenu(expanded = scaleMenuOpen, onDismissRequest = { scaleMenuOpen = false }) {
+                                    scaleOptions.forEach { (k, ttl, sub) ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(ttl, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AmpsInk)
+                                                    Text(sub, fontSize = 10.5.sp, color = AmpsMuted)
+                                                }
+                                            },
+                                            onClick = {
+                                                scaleConnMode = k
+                                                api.setScaleConnMode(k)
+                                                scaleMenuOpen = false
+                                                vm.notifyBanner("Scale mode: $ttl", isError = false)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4) Live Machine Reading & Test Card (with Demo Test Mode & Expandable Real-Time Console)
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, AmpsBorder),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Live Machine Reading & Test", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = AmpsInk)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (demoTestMode) AmpsDairyGoldSoft else AmpsSuccessSoft)
+                                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        if (demoTestMode) "Demo Test Mode (ON)" else "Live Machine Mode",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (demoTestMode) Color(0xFFB45309) else AmpsSuccess
+                                    )
+                                }
+                            }
+
+                            if (demoTestMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(AmpsDairyGoldSoft)
+                                        .padding(9.dp)
+                                ) {
+                                    Text(
+                                        "⚠ Demo Test Mode is ACTIVE. Sample readings are displayed for verification. Turn OFF to connect to real hardware.",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF92400E),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            val dispFat = if (demoTestMode) "4.50" else ui.fatInput.ifBlank { "--.-" }
+                            val dispSnf = if (demoTestMode) "8.55" else ui.snfInput.ifBlank { "--.-" }
+                            val dispClr = if (demoTestMode) "28.5" else ui.lrInput.ifBlank { "--.-" }
+                            val dispWt = if (demoTestMode) "12.50" else ui.qtyLtrInput.ifBlank { "--.-" }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                LiveReadingBox("FAT (%)", dispFat, Color(0xFFEFF6FF), Color(0xFF1D4ED8), Modifier.weight(1f))
+                                LiveReadingBox("SNF (%)", dispSnf, Color(0xFFECFDF5), Color(0xFF0F766E), Modifier.weight(1f))
+                                LiveReadingBox("CLR", dispClr, Color(0xFFF5F3FF), Color(0xFF7C3AED), Modifier.weight(1f))
+                                LiveReadingBox("Weight", dispWt, Color(0xFFF0FDF4), Color(0xFF15803D), Modifier.weight(1f))
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (demoTestMode) {
+                                        vm.onQtyChanged("12.50")
+                                        vm.onFatChanged("4.50")
+                                        vm.onSnfChanged("8.55")
+                                        vm.appendSerialLog("DEMO -> FAT:4.50 SNF:8.55 CLR:28.5 WT:12.50L")
+                                        vm.notifyBanner("Demo telemetry pushed to Collection screen (4.50 / 8.55 / 12.50 L)", isError = false)
+                                    } else {
+                                        actions.connectDefaultHardware()
+                                        refreshAll()
+                                        vm.notifyBanner("Testing & reconnecting configured hardware...", isError = false)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().height(46.dp)
+                            ) {
+                                Text("⟳  TEST CONNECTION", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = { demoTestMode = !demoTestMode },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.2.dp, if (demoTestMode) AmpsDanger else AmpsDairyGreen),
+                                    modifier = Modifier.weight(1f).height(42.dp)
+                                ) {
+                                    Text(
+                                        if (demoTestMode) "■ STOP DEMO" else "🧪 DEMO TEST",
+                                        color = if (demoTestMode) AmpsDanger else AmpsDairyGreen,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        demoTestMode = false
+                                        actions.disconnectKind("scale")
+                                        actions.disconnectKind("analyser")
+                                        refreshAll()
+                                        vm.notifyBanner("Hardware connections reset", isError = false)
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.2.dp, AmpsDanger.copy(alpha = 0.45f)),
+                                    modifier = Modifier.weight(1f).height(42.dp)
+                                ) {
+                                    Text("✕ RESET", color = AmpsDanger, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showInlineConsole = !showInlineConsole }
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("<> Real-Time Machine Console (${serialLogs.size})", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AmpsMuted)
+                                Text(if (showInlineConsole) "▲" else "▼", fontSize = 11.sp, color = AmpsMuted)
+                            }
+                            if (showInlineConsole) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text("Scale    : ${ui.scaleStatus}", color = Color(0xFF86EFAC), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                                        Text("Analyser : ${ui.analyserStatus}", color = Color(0xFF93C5FD), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                                        if (serialLogs.isEmpty()) {
+                                            Text("(waiting for serial frames...)", color = Color(0xFF94A3B8), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                        } else {
+                                            serialLogs.takeLast(6).forEach { ln ->
+                                                Text(ln, color = Color(0xFFE2E8F0), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item {
                     val otgSnap = remember(ctx, devRefreshTick) { UsbOtgInspector.inspect(ctx) }
                     DiagSectionCard(
@@ -1221,5 +1641,62 @@ private fun SyncKpi(label: String, value: String, accent: Color, modifier: Modif
             Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = AmpsMuted)
             Text(value, fontSize = 16.sp, fontWeight = FontWeight.Black, color = accent)
         }
+    }
+}
+
+
+@Composable
+private fun HwSelectorRow(
+    icon: String,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFF9FAFB))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(iconTint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(icon, fontSize = 15.sp, color = iconTint, fontWeight = FontWeight.Bold)
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AmpsInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, fontSize = 10.5.sp, color = AmpsMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text("▾", fontSize = 14.sp, color = AmpsMuted)
+    }
+}
+
+@Composable
+private fun LiveReadingBox(
+    label: String,
+    value: String,
+    bg: Color,
+    fg: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .padding(vertical = 8.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(label, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Black, color = AmpsInk, maxLines = 1)
     }
 }

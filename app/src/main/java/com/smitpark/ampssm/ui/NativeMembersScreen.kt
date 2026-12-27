@@ -1,5 +1,6 @@
 package com.smitpark.ampssm.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.mutableStateMapOf
 import android.graphics.Bitmap
@@ -139,6 +140,7 @@ fun NativeMembersScreen(
     val cachedMembers by vm.members.collectAsState()
 
     var search by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("All") }
     var list by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusMgr = LocalFocusManager.current
@@ -217,10 +219,13 @@ fun NativeMembersScreen(
         }
     }
 
-    val filteredList = remember(search, list) {
+    val filteredList = remember(search, statusFilter, list) {
+        val byStatus = if (statusFilter == "All") list else list.filter {
+            it.optString("status", "Active").equals(statusFilter, ignoreCase = true)
+        }
         val q = search.trim().lowercase(Locale.US)
-        if (q.isEmpty()) list
-        else list.filter { m ->
+        if (q.isEmpty()) byStatus
+        else byStatus.filter { m ->
             val blob = listOf(
                 m.optString("mem_code"),
                 m.optString("name"),
@@ -380,9 +385,18 @@ fun NativeMembersScreen(
                         if (ui.auth.canAddRecord) {
                             Button(
                                 onClick = { editTarget = null; showForm = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
-                                shape = RoundedCornerShape(8.dp)
-                            ) { Text("+ Add Member", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGold, contentColor = AmpsInk),
+                                shape = RoundedCornerShape(10.dp)
+                            ) { Text("+ Add Member", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        listOf("All", "Active", "Inactive", "Dropped").forEach { st ->
+                            FilterChip(
+                                selected = statusFilter == st,
+                                onClick = { statusFilter = st },
+                                label = { Text(st, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                            )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

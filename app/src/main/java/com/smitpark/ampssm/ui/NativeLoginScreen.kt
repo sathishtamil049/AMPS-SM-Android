@@ -1,5 +1,8 @@
 package com.smitpark.ampssm.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.style.TextAlign
 import com.smitpark.ampssm.BuildConfig
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -187,23 +191,33 @@ fun NativeLoginScreen(
             .fillMaxSize()
             .background(AmpsBg)
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(215.dp)
+                .background(
+                    Brush.verticalGradient(listOf(AmpsDairyGreenDark, AmpsDairyGreen)),
+                    shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+                )
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.Center,
+                .padding(horizontal = 18.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.Top,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             val logoScale = remember { Animatable(0.85f) }
             LaunchedEffect(Unit) { logoScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)) }
+            Spacer(Modifier.height(6.dp))
             Box(
                 modifier = Modifier
-                    .size(80.dp)
+                    .size(78.dp)
                     .scale(logoScale.value)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .background(Color.White)
-                    .padding(8.dp),
+                    .padding(7.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Image(
@@ -213,9 +227,9 @@ fun NativeLoginScreen(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Text("AMPS-SM ERP", color = AmpsInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("Milk Procurement & MPCS Mobile · v${BuildConfig.VERSION_NAME}", color = AmpsMuted, fontSize = 12.sp)
-            Spacer(Modifier.height(16.dp))
+            Text("AMPS-SM Dairy ERP", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+            Text("Milk Procurement & Society Mobile · v${BuildConfig.VERSION_NAME}", color = AmpsMint, fontSize = 11.5.sp)
+            Spacer(Modifier.height(18.dp))
 
             Card(
                 shape = RoundedCornerShape(18.dp),
@@ -581,38 +595,164 @@ fun NativePinLockCard(
     onSignOut: () -> Unit
 ) {
     var pin by remember { mutableStateOf("") }
+    var showPin by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusMgr = LocalFocusManager.current
-    Box(
-        modifier = Modifier.fillMaxSize().background(AmpsBg).padding(22.dp),
-        contentAlignment = Alignment.Center
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AmpsBg)
     ) {
-        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White), modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Counter Locked", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AmpsNavy)
-                Text("Enter your counter PIN or use fingerprint", fontSize = 12.sp, color = AmpsMuted)
-                OutlinedTextField(
-                    value = pin, onValueChange = { pin = it },
-                    label = { Text("Counter PIN") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); focusMgr.clearFocus(); onUnlockPin(pin) }),
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(listOf(AmpsDairyGreenDark, AmpsDairyGreen)),
+                    shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
                 )
-                Button(onClick = { keyboard?.hide(); focusMgr.clearFocus(); onUnlockPin(pin) }, colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal), modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Text("Unlock", fontWeight = FontWeight.Bold)
+                .padding(horizontal = 20.dp, vertical = 28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White)
+                        .padding(6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_brand_logo),
+                        contentDescription = "AMPS-SM Logo",
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
-                if (onBiometric != null) {
-                    OutlinedButton(onClick = onBiometric, modifier = Modifier.fillMaxWidth()) {
-                        Text("Unlock with Fingerprint / Biometric", color = AmpsNavy)
+                Text("Security PIN Lock", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Enter your 4-digit security PIN to unlock counter", color = AmpsMint, fontSize = 12.sp)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(modifier = Modifier.width(4.dp).height(16.dp).clip(RoundedCornerShape(2.dp)).background(AmpsDairyGold))
+                        Text("SECURITY PIN", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = AmpsDairyGreen)
+                    }
+
+                    BasicTextField(
+                        value = pin,
+                        onValueChange = { raw ->
+                            val clean = raw.filter { it.isDigit() }.take(6)
+                            pin = clean
+                            if (clean.length == 4) {
+                                keyboard?.hide()
+                                focusMgr.clearFocus()
+                                onUnlockPin(clean)
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { keyboard?.hide(); focusMgr.clearFocus(); onUnlockPin(pin) }),
+                        decorationBox = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val boxCount = if (pin.length > 4) pin.length else 4
+                                repeat(boxCount) { idx ->
+                                    val ch = pin.getOrNull(idx)
+                                    val active = idx == pin.length
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = if (boxCount > 4) 44.dp else 54.dp, height = 56.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (ch != null) AmpsDairyGreenSoft else Color(0xFFF9FAFB))
+                                            .border(
+                                                width = if (active || ch != null) 1.8.dp else 1.2.dp,
+                                                color = if (active || ch != null) AmpsDairyGreen else AmpsBorder,
+                                                shape = RoundedCornerShape(12.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                ch == null -> ""
+                                                showPin -> ch.toString()
+                                                else -> "●"
+                                            },
+                                            fontSize = if (showPin) 20.sp else 18.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = AmpsDairyGreen,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { showPin = !showPin }) {
+                                    Text(if (showPin) "Hide" else "Show", fontSize = 11.5.sp, color = AmpsMuted, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    )
+
+                    if (error.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(AmpsDangerSoft)
+                                .padding(10.dp)
+                        ) {
+                            Text(error, color = AmpsDanger, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    Button(
+                        onClick = { keyboard?.hide(); focusMgr.clearFocus(); onUnlockPin(pin) },
+                        colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(50.dp)
+                    ) {
+                        Text("→ Unlock Counter", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+
+                    if (onBiometric != null) {
+                        OutlinedButton(
+                            onClick = onBiometric,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.2.dp, AmpsDairyGreen),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Text("Unlock with Fingerprint / Biometric", color = AmpsDairyGreen, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    TextButton(onClick = onSignOut) {
+                        Text("Switch Account / Sign Out", color = AmpsDanger, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                     }
                 }
-                if (error.isNotBlank()) Text(error, color = AmpsDanger, fontSize = 12.sp)
-                TextButton(onClick = onSignOut, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text("Sign Out", color = AmpsDanger)
-                }
             }
+            Text("🔒 Your dairy data is secure", color = AmpsMuted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

@@ -102,6 +102,7 @@ fun NativeFieldHubScreen(
     val lastActMs by vm.lastActivityMs.collectAsState()
 
     var activeTab by remember { mutableStateOf("purchase") }
+    var diagInitialTab by remember { mutableStateOf("devices") }
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmDemoReset by remember { mutableStateOf(false) }
     var idleRemainSec by remember { mutableIntStateOf(-1) }
@@ -694,7 +695,7 @@ fun NativeFieldHubScreen(
 
         AmpsBlockingLoader(pdfBusyLabel)
         Column(modifier = Modifier.fillMaxSize().background(AmpsBg)) {
-            Surface(color = Color.White, shadowElevation = 1.dp) {
+            Surface(color = AmpsDairyGreen, shadowElevation = 3.dp) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -709,8 +710,8 @@ fun NativeFieldHubScreen(
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 ui.auth.societyName.ifBlank { "VRPD-19 Koovadu MPCS" },
-                                color = AmpsInk,
-                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
                                 fontSize = 16.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -721,8 +722,8 @@ fun NativeFieldHubScreen(
                             ) {
                                 Text(
                                     "${ui.auth.fullName.ifBlank { ui.auth.username }} · v${BuildConfig.VERSION_NAME}",
-                                    color = AmpsMuted,
-                                    fontSize = 11.5.sp,
+                                    color = AmpsMint,
+                                    fontSize = 11.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
@@ -731,14 +732,14 @@ fun NativeFieldHubScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(999.dp))
-                                            .background(if (ui.auth.isDemo) AmpsWarnSoft else AmpsInfoSoft)
+                                            .background(if (ui.auth.isDemo) AmpsDairyGold else Color.White.copy(alpha = 0.20f))
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             text = if (ui.auth.isDemo) "DEMO" else ui.auth.role.uppercase(Locale.US),
-                                            color = if (ui.auth.isDemo) Color(0xFFB45309) else AmpsTealDark,
+                                            color = if (ui.auth.isDemo) AmpsInk else Color.White,
                                             fontSize = 9.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            fontWeight = FontWeight.ExtraBold,
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -746,16 +747,16 @@ fun NativeFieldHubScreen(
                                 }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (activeTab in setOf("reports", "rate_chart", "sms_logs", "sync", "diag")) {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
-                                        .background(AmpsSurfaceAlt)
+                                        .background(Color.White.copy(alpha = 0.18f))
                                         .clickable { activeTab = "more" }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .padding(horizontal = 9.dp, vertical = 6.dp)
                                 ) {
-                                    Text("← Back", color = AmpsInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                    Text("← Back", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                                 }
                             }
                             val totalAlertBadge = serverNotifs.size + (if (activeUpdateManifest != null) 1 else 0)
@@ -763,7 +764,7 @@ fun NativeFieldHubScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(if (hasFreshAlert) AmpsInfoSoft else AmpsSurfaceAlt)
+                                    .background(if (hasFreshAlert) AmpsDairyGold else Color.White.copy(alpha = 0.18f))
                                     .clickable {
                                         showNotifDialog = true
                                         liveAlertBanner = null
@@ -780,9 +781,9 @@ fun NativeFieldHubScreen(
                             ) {
                                 Text(
                                     if (totalAlertBadge > 0) "Alerts ($totalAlertBadge)" else "Alerts",
-                                    color = if (hasFreshAlert) AmpsTealDark else AmpsInk,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (hasFreshAlert) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (hasFreshAlert) AmpsInk else Color.White,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -790,20 +791,20 @@ fun NativeFieldHubScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(AmpsSurfaceAlt)
+                                    .background(Color.White.copy(alpha = 0.18f))
                                     .clickable { vm.lockNow() }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 9.dp, vertical = 6.dp)
                             ) {
-                                Text("Lock", color = AmpsInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                Text("Lock", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(AmpsDangerSoft)
+                                    .background(Color(0xFFDC2626))
                                     .clickable { confirmLogout = true }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 9.dp, vertical = 6.dp)
                             ) {
-                                Text("Logout", color = AmpsDanger, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                                Text("Logout", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -901,20 +902,28 @@ fun NativeFieldHubScreen(
                     "members" -> NativeMembersScreen(vm = vm, societyName = ui.auth.societyName, printerWidth = ui.auth.printerWidth, onPrintReceipt = onPrintReceipt)
                     "advances" -> NativeAdvancesScreen(vm = vm, members = members, societyName = ui.auth.societyName, printerWidth = ui.auth.printerWidth, onPrintReceipt = onPrintReceipt, onPrintPdf = handlePrintPdf)
                     "feed" -> NativeCattleFeedScreen(vm = vm, members = members, societyName = ui.auth.societyName, printerWidth = ui.auth.printerWidth, onPrintReceipt = onPrintReceipt, onPrintPdf = handlePrintPdf)
-                    "dashboard" -> NativeDashboardScreen()
+                    "dashboard" -> NativeDashboardScreen(onNavigate = { target -> navigateTo(target) })
                     "reports" -> NativeReportsScreen(members = members, onPrintThermal = onPrintReceipt, onPrintPdf = handlePrintPdf)
                     "rate_chart" -> NativeRateChartScreen(vm = vm)
                     "sms_logs" -> NativeSmsLogsScreen(vm = vm)
                     "sync" -> NativeSyncCenterScreen(vm = vm, onExportBackup = onExportBackup)
-                    "diag" -> NativeDiagnosticsScreen(vm = vm, actions = diagActions)
+                    "diag" -> NativeDiagnosticsScreen(vm = vm, actions = diagActions, initialTab = diagInitialTab)
                     "more" -> MoreModulesHub(
                         canReports = canReports,
                         canRateChart = canRateChart,
                         canSmsLogs = canSmsLogs,
                         canSync = canSync,
                         pendingCnt = pendingCnt,
-                        onOpen = { activeTab = it },
+                        onOpen = { target ->
+                            when (target) {
+                                "diag_devices" -> { diagInitialTab = "devices"; activeTab = "diag" }
+                                "diag_printers" -> { diagInitialTab = "printers"; activeTab = "diag" }
+                                "diag_system" -> { diagInitialTab = "system"; activeTab = "diag" }
+                                else -> activeTab = target
+                            }
+                        },
                         onOpenWeb = { navigateTo("__WEB__") },
+                        onExportBackup = onExportBackup,
                         onRefreshRights = { vm.refreshPermissionsOnly(true) }
                     )
                 }
@@ -1041,6 +1050,7 @@ private fun MoreModulesHub(
     pendingCnt: Int,
     onOpen: (String) -> Unit,
     onOpenWeb: () -> Unit,
+    onExportBackup: () -> Unit,
     onRefreshRights: () -> Unit
 ) {
     LazyColumn(
@@ -1048,7 +1058,7 @@ private fun MoreModulesHub(
             .fillMaxSize()
             .background(AmpsBg)
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         item {
             Row(
@@ -1056,44 +1066,94 @@ private fun MoreModulesHub(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Settings & Tools", fontWeight = FontWeight.Bold, color = AmpsInk, fontSize = 18.sp)
+                Text("🔧 Operations & Data Management", fontWeight = FontWeight.ExtraBold, color = AmpsDairyGreen, fontSize = 15.5.sp)
                 TextButton(onClick = onRefreshRights) {
-                    Text("↻ Sync", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AmpsInfo)
+                    Text("↻ Sync Rights", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AmpsDairyGreen)
                 }
             }
         }
+
+        item {
+            MoreCard("🧪", "Machine & Weighing Setup", "Connect Analyzer, DPU, USB OTG & Weighing Scale", Color(0xFF0284C7)) { onOpen("diag_devices") }
+        }
+        item {
+            MoreCard("🖨", "Bluetooth & USB Thermal Printer", "Scan, pair & configure 2\" / 4\" receipt printer", Color(0xFFDC2626)) { onOpen("diag_printers") }
+        }
+        if (canReports) {
+            item {
+                MoreCard("📊", "Milk & Payment Reports", "Shift Summary, Producer Monthly & Overall PDF", Color(0xFF4F46E5)) { onOpen("reports") }
+            }
+        }
+        if (canRateChart) {
+            item {
+                MoreCard("📈", "Rate Chart & TS Slabs", "Matrix rates, TS slabs, cell editor & Excel import", Color(0xFFD97706)) { onOpen("rate_chart") }
+            }
+        }
+        if (canSmsLogs) {
+            item {
+                MoreCard("✉", "SMS / WhatsApp Logs", "Delivery status, gateway responses & resend", Color(0xFF15803D)) { onOpen("sms_logs") }
+            }
+        }
+        if (canSync) {
+            item {
+                MoreCard(
+                    "☁",
+                    if (pendingCnt > 0) "Cloud Sync Center ($pendingCnt pending)" else "Cloud Sync Center",
+                    "Upload local milk entries, retry failed & inspect queue",
+                    if (pendingCnt > 0) AmpsWarn else Color(0xFF0284C7)
+                ) { onOpen("sync") }
+            }
+        }
+        item {
+            MoreCard("★", "Check for App Updates & PIN", "Self-hosted APK updates, security PIN & voice readout", Color(0xFF7C3AED)) { onOpen("diag_system") }
+        }
+        item {
+            MoreCard("🌐", "Open Web ERP Portal", "Full desktop-grade ERP inside the mobile app", AmpsDairyGreen) { onOpenWeb() }
+        }
+
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(18.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, AmpsBorder),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier.fillMaxWidth().clickable { onExportBackup() }
             ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    if (canReports) {
-                        MoreCard("▤", "Reports Center", "Shift Summary, Producer Monthly & Overall PDF", AmpsIndigo) { onOpen("reports") }
-                        HorizontalDivider(color = AmpsBorderSoft, modifier = Modifier.padding(horizontal = 16.dp))
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(AmpsSuccessSoft)
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                        ) {
+                            Text("☁ SECONDARY BACKUP", fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, color = AmpsSuccess)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(AmpsDairyGoldSoft)
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                        ) {
+                            Text("🛡 LOCAL SAFETY VAULT", fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF92400E))
+                        }
                     }
-                    if (canRateChart) {
-                        MoreCard("▥", "Rate Chart & TS Slabs", "Matrix rates, TS slabs & FAT/SNF tester", AmpsWarn) { onOpen("rate_chart") }
-                        HorizontalDivider(color = AmpsBorderSoft, modifier = Modifier.padding(horizontal = 16.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFF3E8FF)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("💾", fontSize = 20.sp)
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Offline Backup & Export JSON", fontWeight = FontWeight.Bold, color = AmpsInk, fontSize = 14.sp)
+                            Text("Save local Room database entries safely to Downloads", color = AmpsMuted, fontSize = 11.5.sp)
+                        }
+                        Text("›", color = AmpsMuted, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     }
-                    if (canSmsLogs) {
-                        MoreCard("✉", "SMS / WhatsApp Logs", "Delivery status, gateway responses & resend", AmpsSuccess) { onOpen("sms_logs") }
-                        HorizontalDivider(color = AmpsBorderSoft, modifier = Modifier.padding(horizontal = 16.dp))
-                    }
-                    if (canSync) {
-                        MoreCard(
-                            "↻",
-                            if (pendingCnt > 0) "Sync Center ($pendingCnt pending)" else "Sync Center",
-                            "Offline Room queue, retry & JSON backup",
-                            if (pendingCnt > 0) AmpsWarn else AmpsInfo
-                        ) { onOpen("sync") }
-                        HorizontalDivider(color = AmpsBorderSoft, modifier = Modifier.padding(horizontal = 16.dp))
-                    }
-                    MoreCard("⚙", "Hardware & App Settings", "Analyzer presets, Printer font, Voice, PIN & Server", AmpsInk) { onOpen("diag") }
-                    HorizontalDivider(color = AmpsBorderSoft, modifier = Modifier.padding(horizontal = 16.dp))
-                    MoreCard("↗", "Open Web ERP Portal", "Full desktop-grade ERP inside app", AmpsInfo) { onOpenWeb() }
                 }
             }
         }
@@ -1103,27 +1163,36 @@ private fun MoreModulesHub(
 
 @Composable
 private fun MoreCard(icon: String, title: String, subtitle: String, accent: Color, onClick: () -> Unit) {
-    Row(
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(15.dp),
+        border = BorderStroke(1.dp, AmpsBorder),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(AmpsSurfaceAlt),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(horizontal = 13.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp)
         ) {
-            Text(icon, fontSize = 18.sp)
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(icon, fontSize = 19.sp, color = accent)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Bold, color = AmpsInk, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = AmpsMuted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text("›", color = AmpsMuted, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, color = AmpsInk, fontSize = 14.5.sp)
-            Text(subtitle, color = AmpsMuted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Text("›", color = Color(0xFFCBD5E1), fontSize = 22.sp, fontWeight = FontWeight.Medium)
     }
 }

@@ -1,5 +1,8 @@
 package com.smitpark.ampssm.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -364,13 +367,59 @@ fun NativeReportsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Reports Center (Full-Width 2\" / 4\" / A4)", fontWeight = FontWeight.Bold, color = AmpsNavy, fontSize = 15.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        FilterChip(selected = repTab == "shift", onClick = { repTab = "shift" }, label = { Text("Shift Summary", fontSize = 11.5.sp) })
-                        FilterChip(selected = repTab == "producer", onClick = { repTab = "producer" }, label = { Text("Producer Monthly", fontSize = 11.5.sp) })
-                        FilterChip(selected = repTab == "overall", onClick = { repTab = "overall" }, label = { Text("Overall Period", fontSize = 11.5.sp) })
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, AmpsBorder),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("Milk & Payment Reports", fontWeight = FontWeight.ExtraBold, color = AmpsDairyGreen, fontSize = 15.5.sp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AmpsBg)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            "shift" to "Shift Summary",
+                            "producer" to "Member Monthly",
+                            "overall" to "Overall Period"
+                        ).forEach { (key, lbl) ->
+                            val sel = repTab == key
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (sel) AmpsDairyGreen else Color.Transparent)
+                                    .clickable { repTab = key }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    lbl,
+                                    color = if (sel) Color.White else AmpsInk,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    val activeTotals = when (repTab) {
+                        "shift" -> shiftData?.optJSONObject("totals")
+                        "producer" -> prodData?.optJSONObject("totals")
+                        else -> overData?.optJSONObject("totals")
+                    }
+                    if (activeTotals != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            RepMiniKpi("Total Qty", "${"%.2f".format(Locale.US, activeTotals.optDouble("total_ltr"))} L", Color(0xFFEFF6FF), Color(0xFF1D4ED8), Modifier.weight(1f))
+                            RepMiniKpi("AVG F/S", "${"%.1f".format(Locale.US, activeTotals.optDouble("avg_fat"))}/${"%.1f".format(Locale.US, activeTotals.optDouble("avg_snf"))}", Color(0xFFF5F3FF), Color(0xFF7C3AED), Modifier.weight(1f))
+                            RepMiniKpi("Avg Rate", "₹${"%.2f".format(Locale.US, activeTotals.optDouble("avg_rate"))}", Color(0xFFFEF3C7), Color(0xFFB45309), Modifier.weight(1f))
+                            RepMiniKpi("Total Amt", "₹${"%.0f".format(Locale.US, activeTotals.optDouble("total_amount"))}", Color(0xFFECFDF5), Color(0xFF15803D), Modifier.weight(1f))
+                        }
                     }
                     AmpsRefreshBar(isLoading)
                 }
@@ -550,5 +599,21 @@ private fun SlipPreviewCard(text: String, is2Inch: Boolean) {
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
             )
         }
+    }
+}
+
+
+@Composable
+private fun RepMiniKpi(label: String, value: String, bg: Color, fg: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .padding(vertical = 7.dp, horizontal = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(label, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = AmpsMuted, maxLines = 1)
+        Text(value, fontSize = 11.5.sp, fontWeight = FontWeight.Black, color = fg, maxLines = 1)
     }
 }

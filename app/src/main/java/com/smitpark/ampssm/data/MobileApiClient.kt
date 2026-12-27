@@ -195,6 +195,15 @@ class MobileApiClient(private val context: Context) {
         prefs.edit().putString("native_voice_lang", safe).apply()
     }
 
+    fun getAnalyzerConnMode(): String = prefs.getString("hw_analyzer_conn_mode", "bt_spp") ?: "bt_spp"
+    fun setAnalyzerConnMode(mode: String) { prefs.edit().putString("hw_analyzer_conn_mode", mode).apply() }
+
+    fun getAnalyzerBaudPref(): Int = prefs.getInt("hw_analyzer_baud_pref", 0)
+    fun setAnalyzerBaudPref(baud: Int) { prefs.edit().putInt("hw_analyzer_baud_pref", baud).apply() }
+
+    fun getScaleConnMode(): String = prefs.getString("hw_scale_conn_mode", "manual") ?: "manual"
+    fun setScaleConnMode(mode: String) { prefs.edit().putString("hw_scale_conn_mode", mode).apply() }
+
     fun getAnalyserPreset(): String = prefs.getString("analyser_preset", "eko_continuous") ?: "eko_continuous"
     fun getAnalyserProtocol(): String = prefs.getString("analyser_protocol", "ascii_cont") ?: "ascii_cont"
     fun getAnalyserBaud(): Int = prefs.getInt("analyser_baud", 2400)
