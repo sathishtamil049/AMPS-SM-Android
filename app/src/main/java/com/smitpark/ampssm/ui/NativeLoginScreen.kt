@@ -489,7 +489,7 @@ fun NativeLoginScreen(
                                 OutlinedTextField(
                                     value = uname,
                                     onValueChange = { uname = it },
-                                    label = { Text("Username") },
+                                    label = { Text("Username / Member Code / Mobile") },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
                                     keyboardActions = KeyboardActions(onNext = { pwdFocus.requestFocus() }),

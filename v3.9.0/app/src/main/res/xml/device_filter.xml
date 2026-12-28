@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- All USB Printer Class devices (2-inch / 3-inch / 4-inch thermal printers) -->
+    <usb-device class="7" />
+    <!-- Common Thermal Printer Vendors -->
+    <usb-device vendor-id="1208" /><!-- Epson -->
+    <usb-device vendor-id="1155" /><!-- STMicro / Xprinter / POS58 / POS80 -->
+    <usb-device vendor-id="1046" /><!-- Nuvoton / Winbond / Xprinter -->
+    <usb-device vendor-id="8137" /><!-- Xprinter / Zjiang / Gprinter -->
+    <usb-device vendor-id="1137" /><!-- POS printer / Micro -->
+    <usb-device vendor-id="1305" /><!-- Bixolon / Star -->
+    <usb-device vendor-id="4070" /><!-- Goojprt / POS -->
+    <usb-device vendor-id="1921" /><!-- Everycom / Rugtek / Generic -->
+    <usb-device vendor-id="3034" /><!-- Realtek / USB bridge -->
+    <!-- FTDI FT232R / FT2232 / FT4232 -->
+    <usb-device vendor-id="1027" />
+    <!-- Prolific PL2303 -->
+    <usb-device vendor-id="1659" />
+    <!-- Silicon Labs CP210x -->
+    <usb-device vendor-id="4292" />
+    <!-- QinHeng CH340 / CH341 -->
+    <usb-device vendor-id="6790" />
+    <!-- Arduino / CDC-ACM -->
+    <usb-device vendor-id="9025" />
+    <usb-device vendor-id="10755" />
+</resources>

@@ -410,6 +410,16 @@ fun NativeFieldHubScreen(
             return@AmpsTheme
         }
 
+        if (ui.auth.isMemberPortal) {
+            NativeMemberPortalScreen(
+                auth = ui.auth,
+                onPrintThermal = onPrintReceipt,
+                onPrintHtmlA4 = onPrintHtmlA4,
+                onSignOut = vm::signOutLocal
+            )
+            return@AmpsTheme
+        }
+
         if (ui.isLocked) {
             NativePinLockCard(
                 error = ui.authError,

@@ -43,7 +43,10 @@ data class MobileAuthState(
     val societyName: String = "VRPD-19 Koovadu MPCS",
     val isDemo: Boolean = false,
     val demoExpiresAt: String = "",
-    val demoSocietyName: String = ""
+    val demoSocietyName: String = "",
+    val isMemberPortal: Boolean = false,
+    val memberRole: String = "",
+    val mustChangePassword: Boolean = false
 ) {
     val isAdmin: Boolean
         get() = role.equals("admin", ignoreCase = true)
@@ -406,7 +409,10 @@ class MobileApiClient(private val context: Context) {
             societyName = prefs.getString("society_name", "VRPD-19 Koovadu MPCS") ?: "VRPD-19 Koovadu MPCS",
             isDemo = prefs.getBoolean("mobile_is_demo", false),
             demoExpiresAt = prefs.getString("mobile_demo_expires_at", "") ?: "",
-            demoSocietyName = prefs.getString("mobile_demo_society_name", "") ?: ""
+            demoSocietyName = prefs.getString("mobile_demo_society_name", "") ?: "",
+            isMemberPortal = prefs.getBoolean("mobile_is_member_portal", false),
+            memberRole = prefs.getString("mobile_member_role", "") ?: "",
+            mustChangePassword = prefs.getBoolean("mobile_must_change_pwd", false)
         )
     }
 
@@ -451,7 +457,10 @@ class MobileApiClient(private val context: Context) {
             societyName = cfg.optString("society_name", "VRPD-19 Koovadu MPCS"),
             isDemo = root.optBoolean("is_demo", user.optBoolean("is_demo", false)),
             demoExpiresAt = root.optString("demo_expires_at", user.optString("demo_expires_at", "")),
-            demoSocietyName = root.optString("demo_society_name", user.optString("demo_society_name", ""))
+            demoSocietyName = root.optString("demo_society_name", user.optString("demo_society_name", "")),
+            isMemberPortal = user.optBoolean("is_member_portal", false),
+            memberRole = user.optString("member_role", ""),
+            mustChangePassword = user.optBoolean("must_change_password", false)
         )
         saveTokenSecure(st.token)
         prefs.edit()
@@ -475,6 +484,9 @@ class MobileApiClient(private val context: Context) {
             .putString("bill_language", st.billLanguage)
             .putString("society_name", st.societyName)
             .putBoolean("mobile_is_demo", st.isDemo)
+            .putBoolean("mobile_is_member_portal", st.isMemberPortal)
+            .putString("mobile_member_role", st.memberRole)
+            .putBoolean("mobile_must_change_pwd", st.mustChangePassword)
             .putString("mobile_demo_expires_at", st.demoExpiresAt)
             .putString("mobile_demo_society_name", st.demoSocietyName)
             .apply()
@@ -1405,6 +1417,48 @@ class MobileApiClient(private val context: Context) {
                 return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
             }
             Result.success(j)
+        } catch (e: Exception) {
+            Result.failure(friendlyNetworkException(e))
+        }
+    }
+
+    suspend fun fetchMemberPortal(
+        dateFrom: String = "",
+        dateTo: String = "",
+        month: String = ""
+    ): Result<JSONObject> = withContext(Dispatchers.IO) {
+        val tok = getToken()
+        if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val qs = buildList {
+                if (dateFrom.isNotBlank()) add("date_from=${URLEncoder.encode(dateFrom, "UTF-8")}")
+                if (dateTo.isNotBlank()) add("date_to=${URLEncoder.encode(dateTo, "UTF-8")}")
+                if (month.isNotBlank()) add("month=${URLEncoder.encode(month, "UTF-8")}")
+            }.joinToString("&")
+            val url = "${getServerUrl()}/api/mobile/member/portal" + if (qs.isNotEmpty()) "?$qs" else ""
+            val (code, resp) = getJson(url, tok)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            }
+            Result.success(j.optJSONObject("data") ?: JSONObject())
+        } catch (e: Exception) {
+            Result.failure(friendlyNetworkException(e))
+        }
+    }
+
+    suspend fun changeMemberPassword(currentPassword: String, newPassword: String): Result<String> = withContext(Dispatchers.IO) {
+        val tok = getToken()
+        if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val body = JSONObject().put("current_password", currentPassword).put("new_password", newPassword).toString()
+            val (code, resp) = postJson("${getServerUrl()}/api/mobile/member/change-password", body, tok)
+            val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+            if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+            }
+            prefs.edit().putBoolean("mobile_must_change_pwd", false).apply()
+            Result.success(j.optString("message", "Password updated!"))
         } catch (e: Exception) {
             Result.failure(friendlyNetworkException(e))
         }
