@@ -322,7 +322,8 @@ fun AmpsAnimatedKpiCard(
     value: String,
     accent: Color,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    subtitle: String = ""
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -355,6 +356,17 @@ fun AmpsAnimatedKpiCard(
                         fontSize = if (compact) 12.5.sp else 13.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (subtitle.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        subtitle,
+                        fontSize = if (compact) 9.5.sp else 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = AmpsMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

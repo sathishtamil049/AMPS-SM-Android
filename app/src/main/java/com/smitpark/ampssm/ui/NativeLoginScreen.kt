@@ -95,6 +95,7 @@ fun NativeLoginScreen(
     fun hideKeypad() { keyboard?.hide(); focusMgr.clearFocus() }
 
     var screenMode by remember { mutableStateOf("login") } // login | demo_form | demo_verify | demo_done
+    var loginTab by remember { mutableStateOf("staff") } // staff | producer
     var uname by remember { mutableStateOf("") }
     var pwd by remember { mutableStateOf("") }
     var showPwd by remember { mutableStateOf(false) }
@@ -444,7 +445,7 @@ fun NativeLoginScreen(
 
                         "demo_done" -> {
                             Text("🎉 7-Day Demo Active!", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AmpsSuccess)
-                            Text("Your isolated 48-hour sandbox database is ready (also sent to Email & WhatsApp).", fontSize = 12.sp, color = AmpsMuted)
+                            Text("Your isolated 7-day sandbox database is ready (also sent to Email & WhatsApp).", fontSize = 12.sp, color = AmpsMuted)
                             Card(colors = CardDefaults.cardColors(containerColor = AmpsSurfaceAlt), modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("Username : $dUser", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AmpsInk)
@@ -472,15 +473,60 @@ fun NativeLoginScreen(
                         }
 
                         else -> {
+                            val isProducerTab = (loginTab == "producer")
+                            if (ui.pendingOtpToken.isBlank()) {
+                                // Segmented Staff / Producer-BMC Login Tabs
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(AmpsDairyGreenSoft)
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Button(
+                                        onClick = { loginTab = "staff" },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (!isProducerTab) AmpsDairyGreen else Color.Transparent,
+                                            contentColor = if (!isProducerTab) Color.White else AmpsDairyGreen
+                                        ),
+                                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                                        shape = RoundedCornerShape(9.dp),
+                                        modifier = Modifier.weight(1f).height(40.dp)
+                                    ) {
+                                        Text("Society Staff", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                    }
+                                    Button(
+                                        onClick = { loginTab = "producer" },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (isProducerTab) AmpsDairyGreen else Color.Transparent,
+                                            contentColor = if (isProducerTab) Color.White else AmpsDairyGreen
+                                        ),
+                                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                                        shape = RoundedCornerShape(9.dp),
+                                        modifier = Modifier.weight(1f).height(40.dp)
+                                    ) {
+                                        Text("Producer / BMC", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+
                             Text(
-                                if (ui.pendingOtpToken.isBlank()) "Society Staff Sign In" else "Verify Login OTP",
-                                fontSize = 19.sp,
+                                when {
+                                    ui.pendingOtpToken.isNotBlank() -> "Verify Login OTP"
+                                    isProducerTab -> "Producer & BMC Portal Sign In"
+                                    else -> "Society Staff Sign In"
+                                },
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AmpsNavy
                             )
                             Text(
-                                if (ui.pendingOtpToken.isBlank()) "Sign in to sync producers, rate charts & shift entries"
-                                else "Enter the 6-digit code sent via ${ui.otpChannel.uppercase(Locale.US)}",
+                                when {
+                                    ui.pendingOtpToken.isNotBlank() -> "Enter the 6-digit code sent via ${ui.otpChannel.uppercase(Locale.US)}"
+                                    isProducerTab -> "Login with your Member Code or Mobile Number (Default password: 123456)"
+                                    else -> "Sign in to sync producers, rate charts & shift entries"
+                                },
                                 fontSize = 12.sp,
                                 color = AmpsMuted
                             )
@@ -489,16 +535,19 @@ fun NativeLoginScreen(
                                 OutlinedTextField(
                                     value = uname,
                                     onValueChange = { uname = it },
-                                    label = { Text("Username / Member Code / Mobile") },
+                                    label = { Text(if (isProducerTab) "Member Code or Mobile No" else "Staff / Demo Username") },
                                     singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Text,
+                                        imeAction = ImeAction.Next
+                                    ),
                                     keyboardActions = KeyboardActions(onNext = { pwdFocus.requestFocus() }),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
                                     value = pwd,
                                     onValueChange = { pwd = it },
-                                    label = { Text("Password") },
+                                    label = { Text(if (isProducerTab) "Password (default 123456)" else "Password") },
                                     singleLine = true,
                                     visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = {
@@ -507,34 +556,50 @@ fun NativeLoginScreen(
                                         }
                                     },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = { hideKeypad(); onLogin(uname, pwd, otpCh) }),
+                                    keyboardActions = KeyboardActions(onDone = { hideKeypad(); onLogin(uname, pwd, if (isProducerTab) "" else otpCh) }),
                                     modifier = Modifier.fillMaxWidth().focusRequester(pwdFocus)
                                 )
-if (loginOtpEnabled) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("OTP:", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmpsMuted)
-                                    listOf("both" to "Both", "email" to "Email", "whatsapp" to "WA").forEach { (k, lbl) ->
-                                        FilterChip(selected = otpCh == k, onClick = { otpCh = k }, label = { Text(lbl, fontSize = 11.sp) })
+                                if (!isProducerTab && loginOtpEnabled) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("OTP:", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmpsMuted)
+                                        listOf("both" to "Both", "email" to "Email", "whatsapp" to "WA").forEach { (k, lbl) ->
+                                            FilterChip(selected = otpCh == k, onClick = { otpCh = k }, label = { Text(lbl, fontSize = 11.sp) })
+                                        }
                                     }
-}
+                                }
+                                if (isProducerTab) {
+                                    Card(
+                                        colors = CardDefaults.cardColors(containerColor = AmpsDairyGreenSoft),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            "Check Milk / BMC slips, Advance continuity balance, Cattle Feed, Bought Products & Society alerts. You can change your password after login.",
+                                            fontSize = 11.sp,
+                                            color = AmpsDairyGreen,
+                                            modifier = Modifier.padding(9.dp)
+                                        )
+                                    }
                                 }
                                 Button(
-                                    onClick = { hideKeypad(); onLogin(uname, pwd, otpCh) },
+                                    onClick = { hideKeypad(); onLogin(uname, pwd, if (isProducerTab) "" else otpCh) },
                                     enabled = !ui.isBusy,
-                                    colors = ButtonDefaults.buttonColors(containerColor = AmpsTeal),
-                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreenLight),
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth().height(50.dp)
                                 ) {
                                     if (ui.isBusy) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                                    else Text("Sign In Securely", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                    else Text(if (isProducerTab) "Sign In to Member Portal" else "Sign In Securely", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                 }
 
-                                OutlinedButton(
-                                    onClick = { dMsg = ""; dIsErr = false; hideKeypad(); screenMode = "demo_form" },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                                ) {
-                                    Text("Request 7-Day Demo", color = AmpsNavy, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                                if (!isProducerTab) {
+                                    OutlinedButton(
+                                        onClick = { dMsg = ""; dIsErr = false; hideKeypad(); screenMode = "demo_form" },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Text("Request 7-Day Demo", color = AmpsNavy, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                                    }
                                 }
                             } else {
                                 OutlinedTextField(
@@ -565,15 +630,17 @@ if (loginOtpEnabled) {
                                 }
                             }
 
-                            HorizontalDivider(color = AmpsBorder)
+                            if (loginTab != "producer") {
+                                HorizontalDivider(color = AmpsBorder)
 
-                            OutlinedButton(
-                                onClick = onOpenWebView,
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.2.dp, AmpsDairyGreen),
-                                modifier = Modifier.fillMaxWidth().height(46.dp)
-                            ) {
-                                Text("⚙ Open Web Settings Login", color = AmpsDairyGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                OutlinedButton(
+                                    onClick = onOpenWebView,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.2.dp, AmpsDairyGreen),
+                                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                                ) {
+                                    Text("⚙ Open Web Settings Login", color = AmpsDairyGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
