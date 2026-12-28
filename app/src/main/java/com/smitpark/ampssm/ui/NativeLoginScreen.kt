@@ -1,6 +1,7 @@
 package com.smitpark.ampssm.ui
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.text.style.TextAlign
 import com.smitpark.ampssm.BuildConfig
@@ -102,11 +103,18 @@ fun NativeLoginScreen(
     var otp by remember { mutableStateOf("") }
     var otpCh by remember { mutableStateOf("both") }
     var loginOtpEnabled by remember { mutableStateOf(false) }
+    var socOtpEnabled by remember { mutableStateOf(false) }
+    var demoOtpEnabled by remember { mutableStateOf(false) }
+    var memberOtpEnabled by remember { mutableStateOf(false) }
     var showGuideModal by remember { mutableStateOf(!api.hasSeenOnboardingGuide()) }
     var guideStep by remember { mutableStateOf(0) }
     LaunchedEffect(ui.serverUrl) {
         api.fetchCompanyInfo().onSuccess { j ->
-            loginOtpEnabled = j.optBoolean("login_otp_enabled", false)
+            val anyOtp = j.optBoolean("login_otp_enabled", false)
+            loginOtpEnabled = anyOtp
+            socOtpEnabled = if (j.has("login_otp_society_enabled")) j.optBoolean("login_otp_society_enabled", false) else anyOtp
+            demoOtpEnabled = if (j.has("login_otp_demo_enabled")) j.optBoolean("login_otp_demo_enabled", false) else anyOtp
+            memberOtpEnabled = j.optBoolean("login_otp_member_enabled", false)
         }
     }
     var showServerDlg by remember { mutableStateOf(false) }
@@ -473,9 +481,15 @@ fun NativeLoginScreen(
                         }
 
                         else -> {
+                            val isDemoTab = (loginTab == "demo")
                             val isProducerTab = (loginTab == "producer")
+                            val activeTabOtpOn = when (loginTab) {
+                                "demo" -> demoOtpEnabled
+                                "producer" -> memberOtpEnabled
+                                else -> socOtpEnabled
+                            }
                             if (ui.pendingOtpToken.isBlank()) {
-                                // Segmented Staff / Producer-BMC Login Tabs
+                                // 3-Tab Switcher: Society Staff | Demo Login | Producer / BMC
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -484,29 +498,32 @@ fun NativeLoginScreen(
                                         .padding(4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Button(
-                                        onClick = { loginTab = "staff" },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (!isProducerTab) AmpsDairyGreen else Color.Transparent,
-                                            contentColor = if (!isProducerTab) Color.White else AmpsDairyGreen
-                                        ),
-                                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
-                                        shape = RoundedCornerShape(9.dp),
-                                        modifier = Modifier.weight(1f).height(40.dp)
-                                    ) {
-                                        Text("Society Staff", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                                    }
-                                    Button(
-                                        onClick = { loginTab = "producer" },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (isProducerTab) AmpsDairyGreen else Color.Transparent,
-                                            contentColor = if (isProducerTab) Color.White else AmpsDairyGreen
-                                        ),
-                                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
-                                        shape = RoundedCornerShape(9.dp),
-                                        modifier = Modifier.weight(1f).height(40.dp)
-                                    ) {
-                                        Text("Producer / BMC", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                                    listOf(
+                                        Triple("staff", "🏢", "Staff"),
+                                        Triple("demo", "🧪", "Demo Login"),
+                                        Triple("producer", "🥛", "Producer/BMC")
+                                    ).forEach { (k, ico, lbl) ->
+                                        val sel = (loginTab == k)
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(if (sel) AmpsDairyGreen else Color.Transparent)
+                                                .clickable { loginTab = k }
+                                                .padding(vertical = 8.dp, horizontal = 3.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(ico, fontSize = 14.sp)
+                                            Text(
+                                                lbl,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (sel) Color.White else AmpsDairyGreen,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -514,7 +531,8 @@ fun NativeLoginScreen(
                             Text(
                                 when {
                                     ui.pendingOtpToken.isNotBlank() -> "Verify Login OTP"
-                                    isProducerTab -> "Producer & BMC Portal Sign In"
+                                    isDemoTab -> "Demo Sandbox Sign In"
+                                    isProducerTab -> "Producer & BMC Portal"
                                     else -> "Society Staff Sign In"
                                 },
                                 fontSize = 18.sp,
@@ -524,7 +542,8 @@ fun NativeLoginScreen(
                             Text(
                                 when {
                                     ui.pendingOtpToken.isNotBlank() -> "Enter the 6-digit code sent via ${ui.otpChannel.uppercase(Locale.US)}"
-                                    isProducerTab -> "Login with your Member Code or Mobile Number (Default password: 123456)"
+                                    isDemoTab -> "Sign in with your temporary demo credentials"
+                                    isProducerTab -> "View Milk/BMC slips, Advance continuity, Feed, Products & Alerts"
                                     else -> "Sign in to sync producers, rate charts & shift entries"
                                 },
                                 fontSize = 12.sp,
@@ -535,19 +554,24 @@ fun NativeLoginScreen(
                                 OutlinedTextField(
                                     value = uname,
                                     onValueChange = { uname = it },
-                                    label = { Text(if (isProducerTab) "Member Code or Mobile No" else "Staff / Demo Username") },
+                                    label = {
+                                        Text(
+                                            when {
+                                                isDemoTab -> "Demo Username"
+                                                isProducerTab -> "User ID or Mobile"
+                                                else -> "Staff Username"
+                                            }
+                                        )
+                                    },
                                     singleLine = true,
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Text,
-                                        imeAction = ImeAction.Next
-                                    ),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
                                     keyboardActions = KeyboardActions(onNext = { pwdFocus.requestFocus() }),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
                                     value = pwd,
                                     onValueChange = { pwd = it },
-                                    label = { Text(if (isProducerTab) "Password (default 123456)" else "Password") },
+                                    label = { Text("Your Password") },
                                     singleLine = true,
                                     visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = {
@@ -556,40 +580,34 @@ fun NativeLoginScreen(
                                         }
                                     },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = { hideKeypad(); onLogin(uname, pwd, if (isProducerTab) "" else otpCh) }),
+                                    keyboardActions = KeyboardActions(onDone = { hideKeypad(); onLogin(uname, pwd, if (activeTabOtpOn) otpCh else "") }),
                                     modifier = Modifier.fillMaxWidth().focusRequester(pwdFocus)
                                 )
-                                if (!isProducerTab && loginOtpEnabled) {
+                                if (activeTabOtpOn) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("OTP:", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmpsMuted)
+                                        Text("Send OTP:", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmpsMuted)
                                         listOf("both" to "Both", "email" to "Email", "whatsapp" to "WA").forEach { (k, lbl) ->
                                             FilterChip(selected = otpCh == k, onClick = { otpCh = k }, label = { Text(lbl, fontSize = 11.sp) })
                                         }
                                     }
                                 }
-                                if (isProducerTab) {
-                                    Card(
-                                        colors = CardDefaults.cardColors(containerColor = AmpsDairyGreenSoft),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            "Check Milk / BMC slips, Advance continuity balance, Cattle Feed, Bought Products & Society alerts. You can change your password after login.",
-                                            fontSize = 11.sp,
-                                            color = AmpsDairyGreen,
-                                            modifier = Modifier.padding(9.dp)
-                                        )
-                                    }
-                                }
                                 Button(
-                                    onClick = { hideKeypad(); onLogin(uname, pwd, if (isProducerTab) "" else otpCh) },
+                                    onClick = { hideKeypad(); onLogin(uname, pwd, if (activeTabOtpOn) otpCh else "") },
                                     enabled = !ui.isBusy,
                                     colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreenLight),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth().height(50.dp)
                                 ) {
                                     if (ui.isBusy) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                                    else Text(if (isProducerTab) "Sign In to Member Portal" else "Sign In Securely", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                    else Text(
+                                        when {
+                                            isDemoTab -> "Sign In to Demo Sandbox"
+                                            isProducerTab -> "Sign In to Producer / BMC Portal"
+                                            else -> "Sign In Securely"
+                                        },
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
 
                                 if (!isProducerTab) {

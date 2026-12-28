@@ -1295,13 +1295,24 @@ class MobileApiClient(private val context: Context) {
         }
     }
 
-    suspend fun fetchDispatch(date: String = "", shift: String = ""): Result<JSONObject> = withContext(Dispatchers.IO) {
+    suspend fun fetchDispatch(
+        date: String = "",
+        dateFrom: String = "",
+        dateTo: String = "",
+        shift: String = "",
+        milkType: String = "",
+        dispatchMode: String = ""
+    ): Result<JSONObject> = withContext(Dispatchers.IO) {
         val tok = getToken()
         if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
         try {
             val qs = buildList {
                 if (date.isNotBlank()) add("date=${URLEncoder.encode(date, "UTF-8")}")
-                if (shift.isNotBlank()) add("shift=${URLEncoder.encode(shift, "UTF-8")}")
+                if (dateFrom.isNotBlank()) add("date_from=${URLEncoder.encode(dateFrom, "UTF-8")}")
+                if (dateTo.isNotBlank()) add("date_to=${URLEncoder.encode(dateTo, "UTF-8")}")
+                if (shift.isNotBlank() && !shift.equals("ALL", true)) add("shift=${URLEncoder.encode(shift, "UTF-8")}")
+                if (milkType.isNotBlank() && !milkType.equals("All", true)) add("milk_type=${URLEncoder.encode(milkType, "UTF-8")}")
+                if (dispatchMode.isNotBlank() && !dispatchMode.equals("All", true)) add("dispatch_mode=${URLEncoder.encode(dispatchMode, "UTF-8")}")
             }.joinToString("&")
             val url = "${getServerUrl()}/api/mobile/dispatch" + if (qs.isNotEmpty()) "?$qs" else ""
             val (code, resp) = getJson(url, tok)

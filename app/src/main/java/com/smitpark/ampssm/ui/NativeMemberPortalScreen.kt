@@ -1,5 +1,6 @@
 package com.smitpark.ampssm.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -57,6 +58,10 @@ fun NativeMemberPortalScreen(
     auth: MobileAuthState,
     onPrintThermal: (widthMode: String, title: String, text: String) -> Unit,
     onPrintHtmlA4: (title: String, html: String) -> Unit,
+    onLockNow: () -> Unit = {},
+    onSavePin: (String?) -> Unit = {},
+    onRequestBiometric: (() -> Unit)? = null,
+    onRequestExitDialog: () -> Unit = {},
     onSignOut: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -78,6 +83,18 @@ fun NativeMemberPortalScreen(
     var curPwd by remember { mutableStateOf("") }
     var newPwd by remember { mutableStateOf("") }
     var confPwd by remember { mutableStateOf("") }
+    var pinEnabled by remember { mutableStateOf(api.isPinEnabled()) }
+    var bioEnabled by remember { mutableStateOf(api.isBiometricEnabled()) }
+    var pinDraft by remember { mutableStateOf("") }
+    var showPinDraft by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = true) {
+        if (tab != "dash") {
+            tab = "dash"
+        } else {
+            onRequestExitDialog()
+        }
+    }
 
     fun load(mOverride: String = "") {
         scope.launch {
@@ -156,6 +173,12 @@ fun NativeMemberPortalScreen(
                         "<tr><td>${r.optString("sale_date")}</td><td>${r.optString("item_name")}</td><td style='text-align:right;'>${r.optDouble("qty")} ${r.optString("unit")}</td><td style='text-align:right;'>₹${"%.2f".format(Locale.US, r.optDouble("total_amount"))}</td><td>${r.optString("payment_status")}</td></tr>"
                     }
                 }
+                "all" -> {
+                    "<tr><td>1. ${if (isBmc) "BMC Dispatch" else "Milk Collection"}</td><td>${milk.optInt("count")} slips · ${"%.2f".format(Locale.US, milk.optDouble("total_ltr"))} L</td><td style='text-align:right;font-weight:bold;'>₹${"%.2f".format(Locale.US, milk.optDouble("total_amount"))}</td></tr>" +
+                        "<tr><td>2. Advances (Continuity)</td><td>Open ₹${"%.0f".format(Locale.US, adv.optDouble("opening_balance"))} → Close</td><td style='text-align:right;font-weight:bold;'>₹${"%.2f".format(Locale.US, adv.optDouble("closing_balance"))}</td></tr>" +
+                        "<tr><td>3. Cattle Feed</td><td>Paid ${feed.optDouble("paid_bags")} | Free ${feed.optDouble("free_bags")}</td><td style='text-align:right;font-weight:bold;'>₹${"%.2f".format(Locale.US, feed.optDouble("balance"))}</td></tr>" +
+                        "<tr><td>4. Bought Products</td><td>${prods.optInt("count")} items (Due ₹${"%.0f".format(Locale.US, prods.optDouble("total_due"))})</td><td style='text-align:right;font-weight:bold;'>₹${"%.2f".format(Locale.US, prods.optDouble("total_amount"))}</td></tr>"
+                }
                 else -> {
                     val arr = milk.optJSONArray("rows") ?: JSONArray()
                     (0 until arr.length()).joinToString("") { i ->
@@ -194,6 +217,12 @@ fun NativeMemberPortalScreen(
                         appendLine("TOTAL : Rs.${"%.2f".format(Locale.US, prods.optDouble("total_amount"))}")
                         appendLine("DUE   : Rs.${"%.2f".format(Locale.US, prods.optDouble("total_due"))}")
                     }
+                    "all" -> {
+                        appendLine("MILK/DSP: ${"%.2f".format(Locale.US, milk.optDouble("total_ltr"))}L  Rs.${"%.2f".format(Locale.US, milk.optDouble("total_amount"))}")
+                        appendLine("ADV BAL : Rs.${"%.2f".format(Locale.US, adv.optDouble("closing_balance"))}")
+                        appendLine("FEED BAL: Rs.${"%.2f".format(Locale.US, feed.optDouble("balance"))}")
+                        appendLine("PROD DUE: Rs.${"%.2f".format(Locale.US, prods.optDouble("total_due"))}")
+                    }
                     else -> {
                         appendLine("ENTRIES: ${milk.optInt("count")} | QTY: ${"%.2f".format(Locale.US, milk.optDouble("total_ltr"))} L")
                         appendLine("AVG F/S: ${milk.optDouble("avg_fat")}/${milk.optDouble("avg_snf")}")
@@ -231,16 +260,20 @@ fun NativeMemberPortalScreen(
                 )
                 Text(auth.societyName, color = Color.White.copy(alpha = 0.85f), fontSize = 10.5.sp)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
                     onClick = { tab = "notif" },
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
-                ) { Text("🔔 ${notifs.size}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("🔔 ${notifs.size}", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                OutlinedButton(
+                    onClick = onLockNow,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
+                ) { Text("🔒", color = Color.White, fontSize = 12.sp) }
                 Button(
                     onClick = onSignOut,
                     colors = ButtonDefaults.buttonColors(containerColor = AmpsDanger),
                     shape = RoundedCornerShape(999.dp)
-                ) { Text("Logout", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                ) { Text("Logout", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
             }
         }
 
@@ -261,7 +294,7 @@ fun NativeMemberPortalScreen(
                 "products" to "🛍 Products",
                 "reports" to "📊 Reports",
                 "notif" to "🔔 Alerts",
-                "password" to "🔑 Password"
+                "password" to "🔐 Security"
             ).forEach { (k, lbl) ->
                 FilterChip(selected = tab == k, onClick = { tab = k }, label = { Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Bold) })
             }
@@ -277,7 +310,7 @@ fun NativeMemberPortalScreen(
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = AmpsWarnSoft), border = BorderStroke(1.dp, AmpsWarnBorder), shape = RoundedCornerShape(12.dp)) {
                         Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Default password (123456) active. Change it now.", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF92400E), modifier = Modifier.weight(1f))
+                            Text("Please update your initial password for account security.", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF92400E), modifier = Modifier.weight(1f))
                             TextButton(onClick = { tab = "password" }) { Text("Change", color = AmpsDairyGreen, fontWeight = FontWeight.ExtraBold, fontSize = 11.5.sp) }
                         }
                     }
@@ -436,7 +469,8 @@ fun NativeMemberPortalScreen(
                         Triple("milk", if (isBmc) "🚚 BMC Dispatch Report" else "🥛 Milk Collection Report", "${milk.optInt("count")} entries · ${"%.2f".format(Locale.US, milk.optDouble("total_ltr"))} L · ₹${"%.2f".format(Locale.US, milk.optDouble("total_amount"))}"),
                         Triple("advance", "💳 Advance Report (With Continuity)", "Open ₹${"%.0f".format(Locale.US, adv.optDouble("opening_balance"))} → Close ₹${"%.0f".format(Locale.US, adv.optDouble("closing_balance"))}"),
                         Triple("feed", "🌾 Cattle Feed Report", "Paid ${feed.optDouble("paid_bags")} bags · Free ${feed.optDouble("free_bags")} bags"),
-                        Triple("products", "🛍 Bought Products Report", "${prods.optInt("count")} items · ₹${"%.2f".format(Locale.US, prods.optDouble("total_amount"))}")
+                        Triple("products", "🛍 Bought Products Report", "${prods.optInt("count")} items · ₹${"%.2f".format(Locale.US, prods.optDouble("total_amount"))}"),
+                        Triple("all", "📑 All-in-One Consolidated Statement", "Milk, Advance Continuity, Feed & Bought Products combined")
                     ).forEach { (rk, rTitle, rSub) ->
                         item {
                             AmpsDairyCard {
@@ -466,9 +500,78 @@ fun NativeMemberPortalScreen(
                 "password" -> {
                     item {
                         AmpsDairyCard {
+                            Text("🔐 Quick 4-Digit PIN & Fingerprint Unlock", fontWeight = FontWeight.ExtraBold, color = AmpsDairyGreen, fontSize = 15.sp)
+                            Text(
+                                if (pinEnabled) "Quick PIN Lock is ACTIVE — unlock with your 4-digit PIN or Fingerprint."
+                                else "Set a 4-digit Security PIN for fast, secure unlock without re-typing your password.",
+                                fontSize = 11.5.sp,
+                                color = AmpsMuted
+                            )
+                            FourDigitPinBoxes(
+                                pin = pinDraft,
+                                onPinChange = { pinDraft = it },
+                                showPin = showPinDraft,
+                                onToggleShow = { showPinDraft = !showPinDraft },
+                                onAutoComplete = { p4 ->
+                                    onSavePin(p4)
+                                    api.setCompletedQuickAuthPrompt(true)
+                                    pinEnabled = true
+                                    pinDraft = ""
+                                    popupMsg = PopupMessage("Security PIN Saved", "4-digit Security PIN enabled for quick unlock.")
+                                }
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    enabled = pinDraft.length == 4,
+                                    colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).height(44.dp),
+                                    onClick = {
+                                        onSavePin(pinDraft)
+                                        api.setCompletedQuickAuthPrompt(true)
+                                        pinEnabled = true
+                                        pinDraft = ""
+                                        popupMsg = PopupMessage("Security PIN Saved", "4-digit Security PIN updated.")
+                                    }
+                                ) { Text("Save 4-Digit PIN", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                if (pinEnabled) {
+                                    OutlinedButton(
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.height(44.dp),
+                                        onClick = {
+                                            onSavePin(null)
+                                            pinEnabled = false
+                                            popupMsg = PopupMessage("PIN Disabled", "Quick PIN lock turned off.")
+                                        }
+                                    ) { Text("Disable", fontSize = 11.5.sp, color = AmpsDanger) }
+                                }
+                            }
+                            if (onRequestBiometric != null) {
+                                OutlinedButton(
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.2.dp, AmpsDairyGreen),
+                                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                                    onClick = {
+                                        bioEnabled = true
+                                        api.setBiometricEnabled(true)
+                                        onRequestBiometric()
+                                    }
+                                ) {
+                                    Text(
+                                        if (bioEnabled) "✓ Fingerprint Unlock Enabled (Tap to Test)" else "🔒 Enable Fingerprint Unlock",
+                                        color = AmpsDairyGreen,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        AmpsDairyCard {
                             Text("🔑 Change Portal Password", fontWeight = FontWeight.ExtraBold, color = AmpsDairyGreen, fontSize = 15.sp)
                             Text("Login ID: ${auth.username} (or your registered mobile)", fontSize = 11.5.sp, color = AmpsMuted)
-                            OutlinedTextField(value = curPwd, onValueChange = { curPwd = it }, label = { Text("Current Password (default 123456)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = curPwd, onValueChange = { curPwd = it }, label = { Text("Current Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(value = newPwd, onValueChange = { newPwd = it }, label = { Text("New Password (min 4 chars)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(value = confPwd, onValueChange = { confPwd = it }, label = { Text("Confirm New Password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
                             AmpsPrimaryButton(

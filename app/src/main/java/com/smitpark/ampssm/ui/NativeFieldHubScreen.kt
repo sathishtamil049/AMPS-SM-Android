@@ -410,16 +410,6 @@ fun NativeFieldHubScreen(
             return@AmpsTheme
         }
 
-        if (ui.auth.isMemberPortal) {
-            NativeMemberPortalScreen(
-                auth = ui.auth,
-                onPrintThermal = onPrintReceipt,
-                onPrintHtmlA4 = onPrintHtmlA4,
-                onSignOut = vm::signOutLocal
-            )
-            return@AmpsTheme
-        }
-
         if (ui.isLocked) {
             NativePinLockCard(
                 error = ui.authError,
@@ -428,22 +418,6 @@ fun NativeFieldHubScreen(
                 onSignOut = vm::signOutLocal
             )
             return@AmpsTheme
-        }
-
-        BackHandler(enabled = ui.isLoggedIn && !ui.isLocked) {
-            when {
-                showNotifDialog -> showNotifDialog = false
-                confirmLogout -> confirmLogout = false
-                confirmDemoReset -> confirmDemoReset = false
-                showFirstLoginQuickAuth -> {
-                    api.setCompletedQuickAuthPrompt(true)
-                    showFirstLoginQuickAuth = false
-                }
-                pendingLeaveTarget != null -> pendingLeaveTarget = null
-                activeTab in setOf("reports", "rate_chart", "sms_logs", "sync", "diag", "dispatch", "product_sales", "product_sales_report", "product_stock", "profit_loss") -> activeTab = "more"
-                activeTab != "dashboard" && ui.auth.canAccessModule("dashboard") -> navigateTo("dashboard")
-                else -> onRequestExitDialog()
-            }
         }
 
         if (showFirstLoginQuickAuth) {
@@ -519,6 +493,39 @@ fun NativeFieldHubScreen(
                     }) { Text("Skip for Now") }
                 }
             )
+        }
+
+        if (ui.auth.isMemberPortal) {
+            NativeMemberPortalScreen(
+                auth = ui.auth,
+                onPrintThermal = onPrintReceipt,
+                onPrintHtmlA4 = onPrintHtmlA4,
+                onLockNow = {
+                    if (api.isPinEnabled()) vm.lockNow()
+                    else showFirstLoginQuickAuth = true
+                },
+                onSavePin = { pinOrNull -> vm.savePin(pinOrNull) },
+                onRequestBiometric = onRequestBiometric,
+                onRequestExitDialog = onRequestExitDialog,
+                onSignOut = vm::signOutLocal
+            )
+            return@AmpsTheme
+        }
+
+        BackHandler(enabled = ui.isLoggedIn && !ui.isLocked) {
+            when {
+                showNotifDialog -> showNotifDialog = false
+                confirmLogout -> confirmLogout = false
+                confirmDemoReset -> confirmDemoReset = false
+                showFirstLoginQuickAuth -> {
+                    api.setCompletedQuickAuthPrompt(true)
+                    showFirstLoginQuickAuth = false
+                }
+                pendingLeaveTarget != null -> pendingLeaveTarget = null
+                activeTab in setOf("reports", "rate_chart", "sms_logs", "sync", "diag", "dispatch", "product_sales", "product_sales_report", "product_stock", "profit_loss") -> activeTab = "more"
+                activeTab != "dashboard" && ui.auth.canAccessModule("dashboard") -> navigateTo("dashboard")
+                else -> onRequestExitDialog()
+            }
         }
 
         if (ui.pinNotSetDialog) {
@@ -1111,7 +1118,7 @@ fun NativeFieldHubScreen(
                     "rate_chart" -> NativeRateChartScreen(vm = vm)
                     "sms_logs" -> NativeSmsLogsScreen(vm = vm)
                     "sync" -> NativeSyncCenterScreen(vm = vm, onExportBackup = onExportBackup)
-                    "dispatch" -> NativeDairyDispatchScreen(vm = vm, members = members)
+                    "dispatch" -> NativeDairyDispatchScreen(vm = vm, members = members, societyName = ui.auth.societyName, onPrintReceipt = onPrintReceipt, onPrintHtmlA4 = onPrintHtmlA4)
                     "product_sales" -> NativeProductSalesScreen(
                         members = members,
                         societyName = ui.auth.societyName,

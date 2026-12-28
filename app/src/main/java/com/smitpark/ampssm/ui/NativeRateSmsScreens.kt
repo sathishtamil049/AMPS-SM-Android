@@ -87,6 +87,10 @@ fun NativeRateChartScreen(vm: NativeProcurementViewModel) {
     var calcFat by remember { mutableStateOf("4.0") }
     var calcSnf by remember { mutableStateOf("8.0") }
     var calcResult by remember { mutableStateOf("") }
+    var tsCalcFat by remember { mutableStateOf("4.2") }
+    var tsCalcSnf by remember { mutableStateOf("8.3") }
+    var tsCalcVal by remember { mutableStateOf("320") }
+    var tsCalcQty by remember { mutableStateOf("10") }
 
     var isLoading by remember { mutableStateOf(false) }
     var busyText by remember { mutableStateOf<String?>(null) }
@@ -275,6 +279,32 @@ fun NativeRateChartScreen(vm: NativeProcurementViewModel) {
                     }
 
                     AmpsRefreshBar(isLoading && slabs.isNotEmpty())
+                }
+            }
+        }
+
+        item {
+            val fV = tsCalcFat.toDoubleOrNull() ?: 0.0
+            val sV = tsCalcSnf.toDoubleOrNull() ?: 0.0
+            val tsRateV = tsCalcVal.toDoubleOrNull() ?: 0.0
+            val qV = tsCalcQty.toDoubleOrNull() ?: 0.0
+            val tsSum = fV + sV
+            val factor = if (tsRateV > 50.0) tsRateV / 100.0 else tsRateV
+            val autoRate = tsSum * factor
+            val autoTotal = autoRate * qV
+            AmpsDairyCard {
+                Text("🧮 TS Milk Rate Calculator (Auto)", fontWeight = FontWeight.ExtraBold, color = AmpsDairyGreen, fontSize = 14.5.sp)
+                Text("Formula: Rate/L = (FAT + SNF) × TS Rate ÷ 100", fontSize = 11.sp, color = AmpsMuted)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = tsCalcFat, onValueChange = { tsCalcFat = it }, label = { Text("FAT %", fontSize = 10.5.sp) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = tsCalcSnf, onValueChange = { tsCalcSnf = it }, label = { Text("SNF %", fontSize = 10.5.sp) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = tsCalcVal, onValueChange = { tsCalcVal = it }, label = { Text("TS Rate", fontSize = 10.5.sp) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = tsCalcQty, onValueChange = { tsCalcQty = it }, label = { Text("Qty L", fontSize = 10.5.sp) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(0.9f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    AmpsAnimatedKpiCard("TOTAL SOLIDS", "%.2f%%".format(Locale.US, tsSum), AmpsInk, Modifier.weight(1f), compact = true)
+                    AmpsAnimatedKpiCard("RATE / LTR", "₹%.2f".format(Locale.US, autoRate), AmpsDairyGreen, Modifier.weight(1f), compact = true)
+                    AmpsAnimatedKpiCard("TOTAL AMT", "₹%.2f".format(Locale.US, autoTotal), AmpsDairyGreenLight, Modifier.weight(1.1f), compact = true)
                 }
             }
         }

@@ -423,6 +423,7 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
             _ui.value = _ui.value.copy(isBusy = true, authError = "")
             when (val res = api.verifyOtp(tok, code)) {
                 is LoginResult.Authenticated -> {
+                    applySessionIsolationIfChanged(res.state)
                     _ui.value = _ui.value.copy(
                         auth = res.state,
                         isLoggedIn = true,
@@ -431,8 +432,11 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
                         isBusy = false,
                         authError = ""
                     )
-                    AppNotifier.notifyEvent(getApplication(), "OTP Verified", "Signed in as ${res.state.username}", 12)
-                    refreshBootstrapAndSync(silent = false)
+                    val ttl = if (res.state.isMemberPortal) "Portal OTP Verified" else "OTP Verified"
+                    AppNotifier.notifyEvent(getApplication(), ttl, "Signed in as ${res.state.fullName.ifBlank { res.state.username }}", 12)
+                    if (!res.state.isMemberPortal) {
+                        refreshBootstrapAndSync(silent = false)
+                    }
                 }
                 is LoginResult.OtpRequired -> _ui.value = _ui.value.copy(isBusy = false, pendingOtpToken = res.otpToken)
                 is LoginResult.Error -> _ui.value = _ui.value.copy(isBusy = false, authError = res.message)

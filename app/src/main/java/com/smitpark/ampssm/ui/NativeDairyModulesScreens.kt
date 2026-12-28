@@ -86,7 +86,10 @@ private fun computeQuickRange(mode: String): Pair<String, String> {
 @Composable
 fun NativeDairyDispatchScreen(
     vm: NativeProcurementViewModel,
-    members: List<CachedMemberEntity>
+    members: List<CachedMemberEntity>,
+    societyName: String = "AMPS-SM DAIRY",
+    onPrintReceipt: (widthMode: String, title: String, text: String) -> Unit = { _, _, _ -> },
+    onPrintHtmlA4: (title: String, html: String) -> Unit = { _, _ -> }
 ) {
     val ctx = LocalContext.current
     val api = remember { MobileApiClient(ctx) }
@@ -106,6 +109,16 @@ fun NativeDairyDispatchScreen(
     var rateInput by remember { mutableStateOf("") }
     var bonusInput by remember { mutableStateOf("0") }
     var remarks by remember { mutableStateOf("") }
+
+    var mainTab by remember { mutableStateOf("entry") } // entry | report
+    var dayColl by remember { mutableStateOf(JSONObject()) }
+    var repFrom by remember { mutableStateOf(isoToday().take(7) + "-01") }
+    var repTo by remember { mutableStateOf(isoToday()) }
+    var repShift by remember { mutableStateOf("ALL") }
+    var repMilkType by remember { mutableStateOf("All") }
+    var repMode by remember { mutableStateOf("All") }
+    var repRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var repSummary by remember { mutableStateOf(JSONObject()) }
 
     var serverBuyers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -131,6 +144,7 @@ fun NativeDairyDispatchScreen(
             api.fetchDispatch(date = dispDate, shift = shift).onSuccess { root ->
                 isLoading = false
                 summary = root.optJSONObject("summary") ?: JSONObject()
+                root.optJSONObject("day_collection")?.let { dayColl = it }
                 val arr = root.optJSONArray("items") ?: JSONArray()
                 items = List(arr.length()) { arr.getJSONObject(it) }
                 val bArr = root.optJSONArray("buyers") ?: JSONArray()
@@ -142,7 +156,40 @@ fun NativeDairyDispatchScreen(
         }
     }
 
+    fun loadReport() {
+        scope.launch {
+            isLoading = true
+            api.fetchDispatch(dateFrom = repFrom, dateTo = repTo, shift = repShift, milkType = repMilkType, dispatchMode = repMode).onSuccess { root ->
+                isLoading = false
+                repSummary = root.optJSONObject("summary") ?: JSONObject()
+                val arr = root.optJSONArray("items") ?: JSONArray()
+                repRows = List(arr.length()) { arr.getJSONObject(it) }
+            }.onFailure { isLoading = false }
+        }
+    }
+
+    fun prefillCollection(which: String) {
+        val blk = when (which) {
+            "AM" -> dayColl.optJSONObject("am")
+            "PM" -> dayColl.optJSONObject("pm")
+            else -> dayColl.optJSONObject("total")
+        } ?: return
+        if (which == "AM" || which == "PM") shift = which
+        val rem = blk.optDouble("remaining_ltr", 0.0)
+        val qUse = if (rem > 0.0) rem else blk.optDouble("ltr", 0.0)
+        if (qUse > 0.0) qtyInput = "%.2f".format(Locale.US, qUse)
+        val af = blk.optDouble("avg_fat", 0.0)
+        val asn = blk.optDouble("avg_snf", 0.0)
+        val ar = blk.optDouble("avg_rate", 0.0)
+        if (af > 0.0) fatInput = "%.2f".format(Locale.US, af)
+        if (asn > 0.0) snfInput = "%.2f".format(Locale.US, asn)
+        if (ar > 0.0 && (rateInput.toDoubleOrNull() ?: 0.0) <= 0.0) rateInput = "%.2f".format(Locale.US, ar)
+    }
+
     LaunchedEffect(dispDate, shift) { load() }
+    LaunchedEffect(mainTab, repFrom, repTo, repShift, repMilkType, repMode) {
+        if (mainTab == "report") loadReport()
+    }
     AmpsBlockingLoader(busyText)
     AmpsResultPopup(popup = popupMsg) { popupMsg = null }
 
@@ -241,15 +288,125 @@ fun NativeDairyDispatchScreen(
         modifier = Modifier.fillMaxSize().background(AmpsBg).padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
+        // Header + Entry/Report Toggle + Live AM/PM Collection Strip (updates for any date!)
         item {
             AmpsDairyCard {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text("🚚 Dairy Dispatch / Bulk Sale", fontWeight = FontWeight.ExtraBold, color = AmpsDairyGreen, fontSize = 15.5.sp)
-                        Text("To Dairy, BMC or Company (Can / Tanker / Custom)", fontSize = 11.sp, color = AmpsMuted)
+                        Text("Day Collection ($dispDate) & Dispatch Log", fontSize = 11.sp, color = AmpsMuted)
                     }
                     OutlinedButton(onClick = { showAddBuyerDlg = true }) { Text("+ Buyer", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsDairyGreen) }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip(selected = mainTab == "entry", onClick = { mainTab = "entry" }, label = { Text("🚚 Dispatch Entry", fontSize = 11.sp, fontWeight = FontWeight.Bold) }, modifier = Modifier.weight(1f))
+                    FilterChip(selected = mainTab == "report", onClick = { mainTab = "report" }, label = { Text("📊 Log Report", fontSize = 11.sp, fontWeight = FontWeight.Bold) }, modifier = Modifier.weight(1f))
+                }
+                val amC = dayColl.optJSONObject("am") ?: JSONObject()
+                val pmC = dayColl.optJSONObject("pm") ?: JSONObject()
+                val totC = dayColl.optJSONObject("total") ?: JSONObject()
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(AmpsWarnSoft).clickable { mainTab = "entry"; prefillCollection("AM") }.padding(7.dp)
+                    ) {
+                        Text("☀ AM COLL", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFB45309))
+                        Text("${"%.1f".format(Locale.US, amC.optDouble("ltr"))} L", fontSize = 13.sp, fontWeight = FontWeight.Black, color = AmpsInk)
+                        Text("Rem ${"%.1f".format(Locale.US, amC.optDouble("remaining_ltr"))}L", fontSize = 9.sp, color = AmpsMuted)
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(AmpsDairyGreenSoft).clickable { mainTab = "entry"; prefillCollection("PM") }.padding(7.dp)
+                    ) {
+                        Text("🌙 PM COLL", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, color = AmpsDairyGreen)
+                        Text("${"%.1f".format(Locale.US, pmC.optDouble("ltr"))} L", fontSize = 13.sp, fontWeight = FontWeight.Black, color = AmpsInk)
+                        Text("Rem ${"%.1f".format(Locale.US, pmC.optDouble("remaining_ltr"))}L", fontSize = 9.sp, color = AmpsMuted)
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(AmpsInfoSoft).clickable { mainTab = "entry"; prefillCollection("ALL") }.padding(7.dp)
+                    ) {
+                        Text("🥛 DAY TOT", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, color = AmpsInfo)
+                        Text("${"%.1f".format(Locale.US, totC.optDouble("ltr"))} L", fontSize = 13.sp, fontWeight = FontWeight.Black, color = AmpsInk)
+                        Text("Tap to fill", fontSize = 9.sp, color = AmpsInfo, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        if (mainTab == "report") {
+            item {
+                AmpsDairyCard {
+                    Text("📊 Dispatch Log Report Filters", fontWeight = FontWeight.Bold, color = AmpsDairyGreen, fontSize = 13.5.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        listOf("today" to "Today", "month" to "Month", "1-10" to "1-10", "11-20" to "11-20", "21-end" to "21-End").forEach { (k, lbl) ->
+                            FilterChip(selected = false, onClick = { val (f, t) = computeQuickRange(k); repFrom = f; repTo = t }, label = { Text(lbl, fontSize = 10.5.sp) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(value = repFrom, onValueChange = { repFrom = it }, label = { Text("From", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = repTo, onValueChange = { repTo = it }, label = { Text("To", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        listOf("ALL", "AM", "PM").forEach { s -> FilterChip(selected = repShift == s, onClick = { repShift = s }, label = { Text(s, fontSize = 10.5.sp) }) }
+                        listOf("All", "Cow", "Buffalo", "Mixed").forEach { mt -> FilterChip(selected = repMilkType == mt, onClick = { repMilkType = mt }, label = { Text(mt, fontSize = 10.5.sp) }) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        listOf("All", "By Can", "By Tanker", "Custom").forEach { md -> FilterChip(selected = repMode == md, onClick = { repMode = md }, label = { Text(md, fontSize = 10.5.sp) }) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                val txt = buildString {
+                                    appendLine(societyName.uppercase(Locale.US).take(48))
+                                    appendLine("DAIRY DISPATCH LOG ($repFrom to $repTo)")
+                                    appendLine("-".repeat(48))
+                                    repRows.forEach { r ->
+                                        appendLine("${r.optString("dispatch_date").takeLast(5)} ${r.optString("shift")} | ${r.optString("buyer_name").take(14)} | ${"%.1f".format(Locale.US, r.optDouble("qty_ltr"))}L | Rs.${"%.0f".format(Locale.US, r.optDouble("total_amount"))}")
+                                    }
+                                    appendLine("-".repeat(48))
+                                    appendLine("TOTAL: ${"%.2f".format(Locale.US, repSummary.optDouble("total_ltr"))}L  Rs.${"%.2f".format(Locale.US, repSummary.optDouble("total_amount"))}")
+                                }
+                                onPrintReceipt("4inch", "Dispatch_$repFrom", txt)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("🖨 4" Thermal", fontSize = 11.sp) }
+                        Button(
+                            onClick = {
+                                val trs = repRows.joinToString("") { r ->
+                                    "<tr><td>${r.optString("dispatch_date")}</td><td>${r.optString("shift")}</td><td>${r.optString("buyer_name")}</td><td>${r.optString("animal_type")}</td><td>${r.optString("dispatch_mode")}</td><td style='text-align:right;'>${"%.2f".format(Locale.US, r.optDouble("qty_ltr"))}</td><td style='text-align:right;'>₹${"%.2f".format(Locale.US, r.optDouble("total_amount"))}</td></tr>"
+                                }
+                                val html = "<html><head><style>body{font-family:Arial,sans-serif;font-size:11px;margin:14px;}h2{color:#005344;margin:0 0 4px;}table{width:100%;border-collapse:collapse;margin-top:8px;}th,td{border:1px solid #cbd5e1;padding:4px 6px;}th{background:#005344;color:#fff;text-align:left;}</style></head><body>" +
+                                    "<h2>$societyName — Dairy Dispatch Log Report</h2>" +
+                                    "<div>Period: $repFrom to $repTo | Total: ${"%.2f".format(Locale.US, repSummary.optDouble("total_ltr"))} L | Amount: ₹${"%.2f".format(Locale.US, repSummary.optDouble("total_amount"))}</div>" +
+                                    "<table><thead><tr><th>Date</th><th>S</th><th>Buyer</th><th>Type</th><th>Mode</th><th>Qty L</th><th>Amount</th></tr></thead><tbody>$trs</tbody></table></body></html>"
+                                onPrintHtmlA4("Dispatch_Log_$repFrom", html)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("📄 A4 PDF", fontSize = 11.sp) }
+                    }
+                }
+            }
+            item {
+                AmpsRefreshBar(isLoading)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    AmpsAnimatedKpiCard("COUNT", "${repSummary.optInt("count")}", AmpsInk, Modifier.weight(0.8f), compact = true)
+                    AmpsAnimatedKpiCard("QTY (L)", "%.2f".format(Locale.US, repSummary.optDouble("total_ltr")), AmpsDairyGreen, Modifier.weight(1f), compact = true)
+                    AmpsAnimatedKpiCard("AMOUNT", "₹%.0f".format(Locale.US, repSummary.optDouble("total_amount")), AmpsDairyGreenLight, Modifier.weight(1.2f), compact = true)
+                }
+            }
+            items(repRows, key = { "drp_${it.optInt("id", 0)}" }) { r ->
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, AmpsBorder)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("${r.optString("dispatch_date")} (${r.optString("shift")}) · ${r.optString("buyer_name")}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AmpsInk)
+                            Text("${r.optString("animal_type")} · ${r.optString("dispatch_mode")} · ${"%.2f".format(Locale.US, r.optDouble("qty_ltr"))}L · F:${r.optDouble("fat")} S:${r.optDouble("snf")}", fontSize = 11.sp, color = AmpsMuted)
+                        }
+                        Text("₹${"%.2f".format(Locale.US, r.optDouble("total_amount"))}", fontWeight = FontWeight.Black, color = AmpsDairyGreen, fontSize = 13.5.sp)
+                    }
+                }
+            }
+        } else {
+        item {
+            AmpsDairyCard {
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(value = dispDate, onValueChange = { dispDate = it }, label = { Text("Date", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1.2f))
@@ -379,6 +536,7 @@ fun NativeDairyDispatchScreen(
                     }
                 }
             }
+        }
         }
         item { Spacer(Modifier.height(10.dp)) }
     }
