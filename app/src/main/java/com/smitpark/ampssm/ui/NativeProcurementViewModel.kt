@@ -391,9 +391,15 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
                         matchedMember = null,
                         memberRuleNote = ""
                     )
-                    val titleTxt = if (res.state.isDemo) "Demo Sandbox Ready" else "Signed In"
+                    val titleTxt = when {
+                        res.state.isMemberPortal -> if (res.state.memberRole.equals("bmc", true)) "BMC Portal Ready" else "Producer Portal Ready"
+                        res.state.isDemo -> "Demo Sandbox Ready"
+                        else -> "Signed In"
+                    }
                     AppNotifier.notifyEvent(getApplication(), titleTxt, "Welcome ${res.state.fullName.ifBlank { res.state.username }}", 11)
-                    refreshBootstrapAndSync(silent = false)
+                    if (!res.state.isMemberPortal) {
+                        refreshBootstrapAndSync(silent = false)
+                    }
                 }
                 is LoginResult.OtpRequired -> {
                     _ui.value = _ui.value.copy(
@@ -515,6 +521,7 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshCatalogOnly() {
+        if (_ui.value.auth.isMemberPortal) return
         viewModelScope.launch {
             _ui.value = _ui.value.copy(isBusy = true)
             val authRes = api.refreshAuthState()
@@ -596,6 +603,7 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshBootstrapAndSync(silent: Boolean = false) {
+        if (_ui.value.auth.isMemberPortal) return
         viewModelScope.launch {
             _ui.value = _ui.value.copy(isBusy = true)
             val authRes = api.refreshAuthState()
