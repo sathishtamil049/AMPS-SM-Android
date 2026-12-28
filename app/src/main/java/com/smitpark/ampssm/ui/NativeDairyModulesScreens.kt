@@ -367,7 +367,7 @@ fun NativeDairyDispatchScreen(
                                 onPrintReceipt("4inch", "Dispatch_$repFrom", txt)
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("🖨 4" Thermal", fontSize = 11.sp) }
+                        ) { Text("🖨 4\" Thermal", fontSize = 11.sp) }
                         Button(
                             onClick = {
                                 val trs = repRows.joinToString("") { r ->
