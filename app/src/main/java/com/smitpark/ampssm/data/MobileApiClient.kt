@@ -46,7 +46,12 @@ data class MobileAuthState(
     val demoSocietyName: String = "",
     val isMemberPortal: Boolean = false,
     val memberRole: String = "",
-    val mustChangePassword: Boolean = false
+    val mustChangePassword: Boolean = false,
+    val societyCode: String = "",
+    val planName: String = "",
+    val planStatus: String = "active",
+    val planExpiresAt: String = "",
+    val planReadOnly: Boolean = false
 ) {
     val isAdmin: Boolean
         get() = role.equals("admin", ignoreCase = true)
@@ -118,6 +123,13 @@ class MobileApiClient(private val context: Context) {
         val checked = UrlPolicy.validateServerUrl(url)
         checked.onSuccess { clean -> prefs.edit().putString("server_url", clean).apply() }
         return checked
+    }
+
+    fun getSocietyCode(): String = (prefs.getString("society_code", "") ?: "").trim().uppercase(Locale.US)
+
+    fun saveSocietyCode(code: String) {
+        val clean = code.trim().uppercase(Locale.US).replace(Regex("[^A-Z0-9_-]"), "").take(36)
+        prefs.edit().putString("society_code", clean).apply()
     }
 
     fun getReadTimeoutMs(): Int = prefs.getInt("native_http_timeout_ms", 25_000).coerceIn(10_000, 60_000)
@@ -412,7 +424,12 @@ class MobileApiClient(private val context: Context) {
             demoSocietyName = prefs.getString("mobile_demo_society_name", "") ?: "",
             isMemberPortal = prefs.getBoolean("mobile_is_member_portal", false),
             memberRole = prefs.getString("mobile_member_role", "") ?: "",
-            mustChangePassword = prefs.getBoolean("mobile_must_change_pwd", false)
+            mustChangePassword = prefs.getBoolean("mobile_must_change_pwd", false),
+            societyCode = prefs.getString("society_code", "") ?: "",
+            planName = prefs.getString("mobile_plan_name", "") ?: "",
+            planStatus = prefs.getString("mobile_plan_status", "active") ?: "active",
+            planExpiresAt = prefs.getString("mobile_plan_expires_at", "") ?: "",
+            planReadOnly = prefs.getBoolean("mobile_plan_read_only", false)
         )
     }
 
@@ -460,7 +477,12 @@ class MobileApiClient(private val context: Context) {
             demoSocietyName = root.optString("demo_society_name", user.optString("demo_society_name", "")),
             isMemberPortal = user.optBoolean("is_member_portal", false),
             memberRole = user.optString("member_role", ""),
-            mustChangePassword = user.optBoolean("must_change_password", false)
+            mustChangePassword = user.optBoolean("must_change_password", false),
+            societyCode = root.optString("society_code", getSocietyCode()),
+            planName = root.optJSONObject("plan")?.optString("plan_name", "") ?: "",
+            planStatus = root.optJSONObject("plan")?.optString("status", "active") ?: "active",
+            planExpiresAt = root.optJSONObject("plan")?.optString("expires_at", "") ?: "",
+            planReadOnly = root.optJSONObject("plan")?.optBoolean("read_only", false) ?: false
         )
         saveTokenSecure(st.token)
         prefs.edit()
@@ -487,6 +509,10 @@ class MobileApiClient(private val context: Context) {
             .putBoolean("mobile_is_member_portal", st.isMemberPortal)
             .putString("mobile_member_role", st.memberRole)
             .putBoolean("mobile_must_change_pwd", st.mustChangePassword)
+            .putString("mobile_plan_name", st.planName)
+            .putString("mobile_plan_status", st.planStatus)
+            .putString("mobile_plan_expires_at", st.planExpiresAt)
+            .putBoolean("mobile_plan_read_only", st.planReadOnly)
             .putString("mobile_demo_expires_at", st.demoExpiresAt)
             .putString("mobile_demo_society_name", st.demoSocietyName)
             .apply()
@@ -534,6 +560,8 @@ class MobileApiClient(private val context: Context) {
                     put("username", username.trim())
                     put("password", password)
                     if (otpChannel.isNotBlank()) put("otp_channel", otpChannel)
+                    val sc = getSocietyCode()
+                    if (sc.isNotBlank()) put("society_code", sc)
                     GeoTelemetryHelper.attachToJson(context, this, "login")
                 }.toString()
                 val (code, resp) = postJson("${getServerUrl()}/api/mobile/login", body, null)
@@ -1599,6 +1627,8 @@ class MobileApiClient(private val context: Context) {
                 connectTimeout = (rt / 2).coerceIn(8_000, 15_000)
                 readTimeout = rt
                 setRequestProperty("Connection", "close")
+                val _scHdr = getSocietyCode()
+                if (_scHdr.isNotBlank()) setRequestProperty("X-Society-Code", _scHdr)
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Cache-Control", "no-cache")
                 if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
@@ -1655,6 +1685,8 @@ class MobileApiClient(private val context: Context) {
                 connectTimeout = (baseRt / 2).coerceIn(8_000, 18_000)
                 readTimeout = rt
                 setRequestProperty("Connection", "close")
+                val _scHdr = getSocietyCode()
+                if (_scHdr.isNotBlank()) setRequestProperty("X-Society-Code", _scHdr)
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
                 if (!token.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $token")

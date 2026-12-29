@@ -97,6 +97,7 @@ fun NativeLoginScreen(
 
     var screenMode by remember { mutableStateOf("login") } // login | demo_form | demo_verify | demo_done
     var loginTab by remember { mutableStateOf("staff") } // staff | producer
+    var socCode by remember { mutableStateOf(api.getSocietyCode()) }
     var uname by remember { mutableStateOf("") }
     var pwd by remember { mutableStateOf("") }
     var showPwd by remember { mutableStateOf(false) }
@@ -551,6 +552,19 @@ fun NativeLoginScreen(
                             )
 
                             if (ui.pendingOtpToken.isBlank()) {
+                                if (!isDemoTab) {
+                                    OutlinedTextField(
+                                        value = socCode,
+                                        onValueChange = {
+                                            socCode = it.uppercase(Locale.US)
+                                            api.saveSocietyCode(socCode)
+                                        },
+                                        label = { Text("Society Code (Optional)") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
                                 OutlinedTextField(
                                     value = uname,
                                     onValueChange = { uname = it },
@@ -592,7 +606,7 @@ fun NativeLoginScreen(
                                     }
                                 }
                                 Button(
-                                    onClick = { hideKeypad(); onLogin(uname, pwd, if (activeTabOtpOn) otpCh else "") },
+                                    onClick = { hideKeypad(); if (isDemoTab) api.saveSocietyCode("") else api.saveSocietyCode(socCode); onLogin(uname, pwd, if (activeTabOtpOn) otpCh else "") },
                                     enabled = !ui.isBusy,
                                     colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreenLight),
                                     shape = RoundedCornerShape(12.dp),

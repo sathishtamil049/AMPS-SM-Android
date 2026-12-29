@@ -6,16 +6,17 @@ import java.util.Locale
 
 /**
  * Central URL & origin validation policy for Server URL, JS Bridge, and APK Updates.
+ * Multi-domain ready: permits any valid HTTPS server/subdomain while preserving strict
+ * HTTPS-only transport, same-origin JS bridge enforcement, and SHA-256 verification.
  */
 object UrlPolicy {
-    private val ALLOWED_SERVER_DOMAINS = setOf("smitpark.co.in")
-    private val ALLOWED_APK_DOMAINS = setOf("smitpark.co.in", "github.com", "githubusercontent.com")
     private val DEBUG_LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "10.0.2.2")
+    private val HOST_REGEX = Regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
     private val SHA256_REGEX = Regex("^[0-9a-f]{64}$")
 
-    private fun hostMatches(host: String, allowlist: Set<String>): Boolean {
-        val h = host.lowercase(Locale.US)
-        return allowlist.any { domain -> h == domain || h.endsWith(".$domain") }
+    private fun isValidPublicHost(host: String): Boolean {
+        val h = host.lowercase(Locale.US).trim()
+        return h.isNotEmpty() && h.length <= 253 && HOST_REGEX.matches(h)
     }
 
     private fun effectivePort(uri: URI): Int {
@@ -53,8 +54,8 @@ object UrlPolicy {
         if (scheme != "https") {
             return Result.failure(IllegalArgumentException("Only HTTPS server URLs are allowed."))
         }
-        if (!hostMatches(host, ALLOWED_SERVER_DOMAINS)) {
-            return Result.failure(IllegalArgumentException("Server host must belong to smitpark.co.in."))
+        if (!isValidPublicHost(host)) {
+            return Result.failure(IllegalArgumentException("Enter a valid HTTPS domain or subdomain (e.g. https://erp.yourdomain.com)."))
         }
         return Result.success(trimmed)
     }
@@ -67,8 +68,7 @@ object UrlPolicy {
         val host = uri.host?.lowercase(Locale.US) ?: ""
         return scheme == "https" &&
             uri.userInfo == null &&
-            host.isNotEmpty() &&
-            hostMatches(host, ALLOWED_APK_DOMAINS)
+            isValidPublicHost(host)
     }
 
     fun isTrustedOrigin(currentUrl: String, baseUrl: String, allowDebugLocal: Boolean = BuildConfig.DEBUG): Boolean {

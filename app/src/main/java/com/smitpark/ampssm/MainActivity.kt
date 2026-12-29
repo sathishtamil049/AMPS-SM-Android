@@ -1021,7 +1021,7 @@ class MainActivity : AppCompatActivity() {
                         loadProcurementHome()
                     },
                     onFailure = { e ->
-                        Toast.makeText(this, e.message ?: "Blocked: HTTPS smitpark.co.in URL required.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, e.message ?: "Blocked: Valid HTTPS Server URL required.", Toast.LENGTH_LONG).show()
                     }
                 )
             }
