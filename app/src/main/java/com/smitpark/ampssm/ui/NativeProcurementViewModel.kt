@@ -8,6 +8,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.smitpark.ampssm.BuildConfig
 import com.smitpark.ampssm.data.AmpsDatabase
 import com.smitpark.ampssm.data.AppNotifier
 import com.smitpark.ampssm.data.CachedMemberEntity
@@ -45,7 +46,7 @@ data class NativeProcUiState(
     val statusBanner: String = "",
     val isErrorBanner: Boolean = false,
     val toastEvent: ToastEvent? = null,
-    val serverUrl: String = "https://aavin.smitpark.co.in",
+    val serverUrl: String = BuildConfig.DEFAULT_SERVER_URL,
     val lastCatalogSync: String = "Never",
     val lastQueueSync: String = "Never",
 

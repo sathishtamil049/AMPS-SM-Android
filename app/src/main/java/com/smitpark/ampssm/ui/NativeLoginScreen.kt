@@ -173,16 +173,33 @@ fun NativeLoginScreen(
             containerColor = Color.White,
             title = { Text("ERP Server URL", fontWeight = FontWeight.Bold, color = AmpsNavy) },
             text = {
-                OutlinedTextField(
-                    value = urlDraft,
-                    onValueChange = { urlDraft = it },
-                    label = { Text("HTTPS Server URL") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter your society ERP domain or subdomain (e.g. https://milkpro.smitpark.co.in). Both Native API & Web Settings will connect here.",
+                        fontSize = 11.5.sp,
+                        color = AmpsMuted
+                    )
+                    OutlinedTextField(
+                        value = urlDraft,
+                        onValueChange = { urlDraft = it },
+                        label = { Text("HTTPS Server URL") },
+                        placeholder = { Text("https://milkpro.smitpark.co.in") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
-            confirmButton = { Button(onClick = { onUpdateServerUrl(urlDraft); showServerDlg = false }) { Text("Save") } },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        hideKeypad()
+                        onUpdateServerUrl(urlDraft.trim())
+                        showServerDlg = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen)
+                ) { Text("Save & Connect") }
+            },
             dismissButton = { TextButton(onClick = { showServerDlg = false }) { Text("Cancel") } }
         )
     }
@@ -239,7 +256,24 @@ fun NativeLoginScreen(
             Spacer(Modifier.height(10.dp))
             Text("AMPS-SM Dairy ERP", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
             Text("Milk Procurement & Society Mobile · v${BuildConfig.VERSION_NAME}", color = AmpsMint, fontSize = 11.5.sp)
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(8.dp))
+            val hostDisp = remember(ui.serverUrl) {
+                ui.serverUrl.removePrefix("https://").removePrefix("http://").trimEnd('/')
+            }
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.16f))
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                    .clickable { showServerDlg = true }
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("🌐 $hostDisp", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Change", color = AmpsDairyGold, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+            }
+            Spacer(Modifier.height(14.dp))
 
             Card(
                 shape = RoundedCornerShape(18.dp),
@@ -681,6 +715,9 @@ fun NativeLoginScreen(
             }
 
             Spacer(Modifier.height(10.dp))
+            TextButton(onClick = { showServerDlg = true }) {
+                Text("🌐 Change ERP Server URL (${ui.serverUrl.removePrefix("https://")})", color = AmpsDairyGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+            }
             Text("🔒 Secured Dairy ERP Session", color = AmpsMuted, fontSize = 11.sp)
         }
     }

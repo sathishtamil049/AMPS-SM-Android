@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1417,6 +1418,92 @@ fun NativeDiagnosticsScreen(
 
             // ==================== TAB 4: SYSTEM ====================
             "system" -> {
+                item {
+                    var socCodeDraft by remember { mutableStateOf(api.getSocietyCode()) }
+                    var pingBusy by remember { mutableStateOf(false) }
+
+                    DiagSectionCard(
+                        icon = "🌐",
+                        title = "ERP Server URL & Society Code",
+                        subtitle = "Active: ${ui.serverUrl}",
+                        accent = AmpsDairyGreen
+                    ) {
+                        OutlinedTextField(
+                            value = urlDraft,
+                            onValueChange = { urlDraft = it },
+                            label = { Text("HTTPS ERP Server URL") },
+                            placeholder = { Text("https://milkpro.smitpark.co.in") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = {
+                                    val ok = vm.updateServerUrl(urlDraft.trim())
+                                    if (ok) {
+                                        urlDraft = api.getServerUrl()
+                                        serverPing = "URL saved. Tap Ping to test."
+                                        popupMsg = PopupMessage("Server URL Updated", "Connected to ${api.getServerUrl()}. If you switched to a different server, sign out and sign back in.")
+                                    } else {
+                                        popupMsg = PopupMessage("Invalid Server URL", ui.authError.ifBlank { "Enter a valid HTTPS domain (e.g. https://milkpro.smitpark.co.in)." }, isError = true)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),
+                                shape = RoundedCornerShape(9.dp),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Save Server URL", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                            OutlinedButton(
+                                enabled = !pingBusy,
+                                onClick = {
+                                    pingBusy = true
+                                    serverPing = "Pinging ${api.getServerUrl()}..."
+                                    scope.launch {
+                                        val r = api.checkHealth()
+                                        pingBusy = false
+                                        r.onSuccess { (j, ms) ->
+                                            val st = j.optString("status", "ok")
+                                            serverPing = "✓ Online ($st) • ${ms}ms"
+                                        }.onFailure { err ->
+                                            serverPing = "✕ Failed: ${err.message ?: "unreachable"}"
+                                        }
+                                        apiLogs = MobileApiClient.getApiDiagnostics()
+                                    }
+                                },
+                                shape = RoundedCornerShape(9.dp)
+                            ) { Text(if (pingBusy) "Pinging..." else "Ping Server", fontSize = 11.5.sp, color = AmpsNavy, fontWeight = FontWeight.Bold) }
+                        }
+                        Text(
+                            serverPing,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = when {
+                                serverPing.startsWith("✓") -> AmpsSuccess
+                                serverPing.startsWith("✕") -> AmpsDanger
+                                else -> AmpsMuted
+                            }
+                        )
+                        HorizontalDivider(color = AmpsBorderSoft)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = socCodeDraft,
+                                onValueChange = { socCodeDraft = it.uppercase(Locale.US) },
+                                label = { Text("Society Code (Optional)") },
+                                placeholder = { Text("Blank = Primary Society") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    api.saveSocietyCode(socCodeDraft)
+                                    socCodeDraft = api.getSocietyCode()
+                                    popupMsg = PopupMessage("Society Code Saved", if (socCodeDraft.isBlank()) "Cleared (Primary Society mode)." else "Active Society Code: $socCodeDraft")
+                                },
+                                shape = RoundedCornerShape(9.dp)
+                            ) { Text("Save Code", fontSize = 11.sp, color = AmpsNavy, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
                 item {
                     var updStatus by remember { mutableStateOf("Installed: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})") }
                     var updChecking by remember { mutableStateOf(false) }

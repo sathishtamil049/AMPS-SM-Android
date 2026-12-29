@@ -29,8 +29,9 @@ object UrlPolicy {
     }
 
     fun validateServerUrl(raw: String, allowDebugLocal: Boolean = BuildConfig.DEBUG): Result<String> {
-        val trimmed = raw.trim().trimEnd('/')
-        if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Server URL cannot be empty."))
+        val rawTrim = raw.trim().trimEnd('/')
+        if (rawTrim.isEmpty()) return Result.failure(IllegalArgumentException("Server URL cannot be empty."))
+        val trimmed = if (!rawTrim.contains("://")) "https://$rawTrim" else rawTrim
         val uri = try {
             URI(trimmed)
         } catch (_: Exception) {
