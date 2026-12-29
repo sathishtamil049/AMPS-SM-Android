@@ -4,6 +4,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.smitpark.ampssm.BuildConfig
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
