@@ -1071,6 +1071,32 @@ fun NativeFieldHubScreen(
                 }
             }
 
+            val showPlanWarn = !ui.auth.isDemo && (ui.auth.planReadOnly || ui.auth.planStatus.equals("expiring_soon", true) || ui.auth.planStatus.equals("grace", true))
+            AnimatedVisibility(visible = showPlanWarn) {
+                val bgC = if (ui.auth.planReadOnly) Color(0xFFFEE2E2) else AmpsWarnSoft
+                val fgC = if (ui.auth.planReadOnly) Color(0xFF991B1B) else Color(0xFF92400E)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(bgC)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        if (ui.auth.planReadOnly) {
+                            "🔒 Subscription Expired (${ui.auth.planExpiresAt}) · Read-Only Mode — Renew in Web ERP"
+                        } else {
+                            "⏳ ${ui.auth.planName.ifBlank { "Plan" }} (${ui.auth.planStatus.uppercase(Locale.US)}) · Exp: ${ui.auth.planExpiresAt}"
+                        },
+                        color = fgC,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
             AnimatedVisibility(visible = ui.auth.isDemo) {
                 Row(
                     modifier = Modifier
@@ -1138,9 +1164,10 @@ fun NativeFieldHubScreen(
                     )
                     "diag" -> NativeDiagnosticsScreen(vm = vm, actions = diagActions, initialTab = diagInitialTab)
                     "more" -> MoreModulesHub(
+                        auth = ui.auth,
                         canReports = canReports,
                         canRateChart = canRateChart,
-                        canSmsLogs = canSmsLogs,
+                        canSmsLogs = canSmsLogs && ui.auth.hasPlanFeature("sms_wa"),
                         canSync = canSync,
                         pendingCnt = pendingCnt,
                         onOpen = { target ->
@@ -1272,6 +1299,7 @@ fun NativeFieldHubScreen(
 
 @Composable
 private fun MoreModulesHub(
+    auth: com.smitpark.ampssm.data.MobileAuthState,
     canReports: Boolean,
     canRateChart: Boolean,
     canSmsLogs: Boolean,
@@ -1302,23 +1330,63 @@ private fun MoreModulesHub(
             }
         }
 
-        item {
-            MoreCard("🚚", "Dairy Dispatch / Bulk Sale", "Dispatch to Dairy, BMC or Company (Can / Tanker)", Color(0xFFEA580C)) { onOpen("dispatch") }
+        if (auth.canAccessModule("procurement")) {
+            val dispatchOk = auth.hasPlanFeature("dairy_dispatch")
+            item {
+                MoreCard(
+                    if (dispatchOk) "🚚" else "🔒",
+                    if (dispatchOk) "Dairy Dispatch / Bulk Sale" else "Dairy Dispatch (Upgrade Plan)",
+                    if (dispatchOk) "Dispatch to Dairy, BMC or Company (Can / Tanker)" else "Locked on ${auth.planName.ifBlank { "current" }} plan — Upgrade in Web ERP",
+                    if (dispatchOk) Color(0xFFEA580C) else AmpsMuted
+                ) { if (dispatchOk) onOpen("dispatch") else onOpenWeb() }
+            }
+            val prodOk = auth.hasPlanFeature("product_sales")
+            item {
+                MoreCard(
+                    if (prodOk) "🛍" else "🔒",
+                    if (prodOk) "Milk & Product Sales" else "Product Sales (Upgrade Plan)",
+                    if (prodOk) "Local dairy product sales, Quick Pay & 2\"/4\" slip" else "Locked on ${auth.planName.ifBlank { "current" }} plan — Upgrade in Web ERP",
+                    if (prodOk) AmpsDairyGreenLight else AmpsMuted
+                ) { if (prodOk) onOpen("product_sales") else onOpenWeb() }
+            }
+            if (canReports) {
+                item {
+                    MoreCard(
+                        if (prodOk) "📋" else "🔒",
+                        if (prodOk) "Product Sales Report" else "Product Sales Report (Upgrade Plan)",
+                        if (prodOk) "Item-wise & payment ledger with 2\"/4\"/A4 print" else "Locked on ${auth.planName.ifBlank { "current" }} plan",
+                        if (prodOk) Color(0xFF0284C7) else AmpsMuted
+                    ) { if (prodOk) onOpen("product_sales_report") else onOpenWeb() }
+                }
+            }
+            item {
+                MoreCard(
+                    if (prodOk) "📦" else "🔒",
+                    if (prodOk) "Product Stock Management" else "Product Stock (Upgrade Plan)",
+                    if (prodOk) "Dairy product inventory, Stock In/Out & ledger" else "Locked on ${auth.planName.ifBlank { "current" }} plan",
+                    if (prodOk) Color(0xFF7C3AED) else AmpsMuted
+                ) { if (prodOk) onOpen("product_stock") else onOpenWeb() }
+            }
         }
-        item {
-            MoreCard("🛍", "Milk & Product Sales", "Local dairy product sales, Quick Pay & 2\"/4\" slip", AmpsDairyGreenLight) { onOpen("product_sales") }
+        if (auth.canAccessAny("analytics", "reports")) {
+            val plOk = auth.hasPlanFeature("profit_loss")
+            item {
+                MoreCard(
+                    if (plOk) "💹" else "🔒",
+                    if (plOk) "Milk Profit & Loss Analytics" else "Profit & Loss (Upgrade Plan)",
+                    if (plOk) "Procurement vs Dispatch + Local Sales + Expenses" else "Locked on ${auth.planName.ifBlank { "current" }} plan — Upgrade in Web ERP",
+                    if (plOk) Color(0xFF15803D) else AmpsMuted
+                ) { if (plOk) onOpen("profit_loss") else onOpenWeb() }
+            }
         }
+        val hwOk = auth.hasPlanFeature("hardware_serial")
         item {
-            MoreCard("📋", "Product Sales Report", "Item-wise & payment ledger with 2\"/4\"/A4 print", Color(0xFF0284C7)) { onOpen("product_sales_report") }
-        }
-        item {
-            MoreCard("📦", "Product Stock Management", "Dairy product inventory, Stock In/Out & ledger", Color(0xFF7C3AED)) { onOpen("product_stock") }
-        }
-        item {
-            MoreCard("💹", "Milk Profit & Loss Analytics", "Procurement vs Dispatch + Local Sales + Expenses", Color(0xFF15803D)) { onOpen("profit_loss") }
-        }
-        item {
-            MoreCard("🧪", "Hardware Diagnostics & Setup", "Connect Analyzer, DPU, USB OTG & Weighing Scale", Color(0xFF0284C7)) { onOpen("diag_devices") }
+            MoreCard(
+                if (hwOk) "🧪" else "🔒",
+                if (hwOk) "Hardware Diagnostics & Setup" else "Scale & Analyzer Setup (Upgrade Plan)",
+                if (hwOk) "Connect Analyzer, DPU, USB OTG & Weighing Scale" else "Serial Auto-Fill requires Standard / Pro plan (Printer still available)",
+                if (hwOk) Color(0xFF0284C7) else AmpsMuted
+            ) { if (hwOk) onOpen("diag_devices") else onOpenWeb() }
         }
         item {
             MoreCard("🖨", "Bluetooth & USB Thermal Printer", "Scan, pair & configure 2\" / 4\" receipt printer", Color(0xFFDC2626)) { onOpen("diag_printers") }

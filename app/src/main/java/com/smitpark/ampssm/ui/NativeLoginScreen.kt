@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.smitpark.ampssm.data.MobileApiClient
 import kotlinx.coroutines.launch
+import android.content.Intent
+import android.net.Uri
 import java.util.Locale
 
 @Composable
@@ -517,15 +519,10 @@ fun NativeLoginScreen(
                         }
 
                         else -> {
-                            val isDemoTab = (loginTab == "demo")
                             val isProducerTab = (loginTab == "producer")
-                            val activeTabOtpOn = when (loginTab) {
-                                "demo" -> demoOtpEnabled
-                                "producer" -> memberOtpEnabled
-                                else -> socOtpEnabled
-                            }
+                            val activeTabOtpOn = if (isProducerTab) memberOtpEnabled else socOtpEnabled
                             if (ui.pendingOtpToken.isBlank()) {
-                                // 3-Tab Switcher: Society Staff | Demo Login | Producer / BMC
+                                // Equal 2-Tab Switcher: Society Login | Producer / BMC
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -535,9 +532,8 @@ fun NativeLoginScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     listOf(
-                                        Triple("staff", "🏢", "Staff"),
-                                        Triple("demo", "🧪", "Demo Login"),
-                                        Triple("producer", "🥛", "Producer/BMC")
+                                        Triple("staff", "🏢", "Society Login"),
+                                        Triple("producer", "🥛", "Producer / BMC")
                                     ).forEach { (k, ico, lbl) ->
                                         val sel = (loginTab == k)
                                         Column(
@@ -546,14 +542,14 @@ fun NativeLoginScreen(
                                                 .clip(RoundedCornerShape(9.dp))
                                                 .background(if (sel) AmpsDairyGreen else Color.Transparent)
                                                 .clickable { loginTab = k }
-                                                .padding(vertical = 8.dp, horizontal = 3.dp),
+                                                .padding(vertical = 9.dp, horizontal = 4.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
-                                            Text(ico, fontSize = 14.sp)
+                                            Text(ico, fontSize = 15.sp)
                                             Text(
                                                 lbl,
-                                                fontSize = 10.5.sp,
+                                                fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = if (sel) Color.White else AmpsDairyGreen,
                                                 maxLines = 1,
@@ -567,9 +563,8 @@ fun NativeLoginScreen(
                             Text(
                                 when {
                                     ui.pendingOtpToken.isNotBlank() -> "Verify Login OTP"
-                                    isDemoTab -> "Demo Sandbox Sign In"
                                     isProducerTab -> "Producer & BMC Portal"
-                                    else -> "Society Staff Sign In"
+                                    else -> "Society Staff & Demo Sign In"
                                 },
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
@@ -578,16 +573,15 @@ fun NativeLoginScreen(
                             Text(
                                 when {
                                     ui.pendingOtpToken.isNotBlank() -> "Enter the 6-digit code sent via ${ui.otpChannel.uppercase(Locale.US)}"
-                                    isDemoTab -> "Sign in with your temporary demo credentials"
-                                    isProducerTab -> "View Milk/BMC slips, Advance continuity, Feed, Products & Alerts"
-                                    else -> "Sign in to sync producers, rate charts & shift entries"
+                                    isProducerTab -> "Enter only your User ID / Mobile & Password to view slips, advances & alerts"
+                                    else -> "Sign in with your Society Code (optional), username & password"
                                 },
                                 fontSize = 12.sp,
                                 color = AmpsMuted
                             )
 
                             if (ui.pendingOtpToken.isBlank()) {
-                                if (!isDemoTab) {
+                                if (!isProducerTab) {
                                     OutlinedTextField(
                                         value = socCode,
                                         onValueChange = {
@@ -604,13 +598,7 @@ fun NativeLoginScreen(
                                     value = uname,
                                     onValueChange = { uname = it },
                                     label = {
-                                        Text(
-                                            when {
-                                                isDemoTab -> "Demo Username"
-                                                isProducerTab -> "User ID or Mobile"
-                                                else -> "Staff Username"
-                                            }
-                                        )
+                                        Text(if (isProducerTab) "User ID / Member Code / Mobile" else "Staff / Admin / Demo Username")
                                     },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Next),
@@ -629,7 +617,12 @@ fun NativeLoginScreen(
                                         }
                                     },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = { hideKeypad(); onLogin(uname, pwd, if (activeTabOtpOn) otpCh else "") }),
+                                    keyboardActions = KeyboardActions(onDone = {
+                                        hideKeypad()
+                                        api.saveLoginMode(if (isProducerTab) "member" else "staff")
+                                        if (!isProducerTab) api.saveSocietyCode(socCode)
+                                        onLogin(uname, pwd, if (activeTabOtpOn) otpCh else "")
+                                    }),
                                     modifier = Modifier.fillMaxWidth().focusRequester(pwdFocus)
                                 )
                                 if (activeTabOtpOn) {
@@ -641,7 +634,12 @@ fun NativeLoginScreen(
                                     }
                                 }
                                 Button(
-                                    onClick = { hideKeypad(); if (isDemoTab) api.saveSocietyCode("") else api.saveSocietyCode(socCode); onLogin(uname, pwd, if (activeTabOtpOn) otpCh else "") },
+                                    onClick = {
+                                        hideKeypad()
+                                        api.saveLoginMode(if (isProducerTab) "member" else "staff")
+                                        if (!isProducerTab) api.saveSocietyCode(socCode)
+                                        onLogin(uname, pwd, if (activeTabOtpOn) otpCh else "")
+                                    },
                                     enabled = !ui.isBusy,
                                     colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreenLight),
                                     shape = RoundedCornerShape(12.dp),
@@ -649,23 +647,30 @@ fun NativeLoginScreen(
                                 ) {
                                     if (ui.isBusy) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                                     else Text(
-                                        when {
-                                            isDemoTab -> "Sign In to Demo Sandbox"
-                                            isProducerTab -> "Sign In to Producer / BMC Portal"
-                                            else -> "Sign In Securely"
-                                        },
+                                        if (isProducerTab) "Sign In to Producer / BMC Portal" else "Sign In to Society ERP",
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
 
                                 if (!isProducerTab) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        TextButton(onClick = {
+                                            val fpUrl = "${ui.serverUrl.trimEnd('/')}/forgot-password"
+                                            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fpUrl))) }
+                                        }) {
+                                            Text("🔑 Forgot Password? (Email / WA OTP)", color = AmpsTeal, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                     OutlinedButton(
                                         onClick = { dMsg = ""; dIsErr = false; hideKeypad(); screenMode = "demo_form" },
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     ) {
-                                        Text("Request 7-Day Demo", color = AmpsNavy, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
+                                        Text("Request 7-Day Free Demo", color = AmpsNavy, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, softWrap = false)
                                     }
                                 }
                             } else {

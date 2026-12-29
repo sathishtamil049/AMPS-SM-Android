@@ -40,7 +40,7 @@ data class MobileAuthState(
     val autoSmsDefault: Boolean = false,
     val printerWidth: String = "2inch",
     val billLanguage: String = "english",
-    val societyName: String = "VRPD-19 Koovadu MPCS",
+    val societyName: String = "Dairy Society",
     val isDemo: Boolean = false,
     val demoExpiresAt: String = "",
     val demoSocietyName: String = "",
@@ -51,15 +51,24 @@ data class MobileAuthState(
     val planName: String = "",
     val planStatus: String = "active",
     val planExpiresAt: String = "",
-    val planReadOnly: Boolean = false
+    val planReadOnly: Boolean = false,
+    val planFeatures: Set<String> = emptySet(),
+    val hasPlanFeatures: Boolean = false
 ) {
     val isAdmin: Boolean
-        get() = role.equals("admin", ignoreCase = true)
+        get() = role.equals("admin", ignoreCase = true) || role.equals("superadmin", ignoreCase = true)
+
+    fun hasPlanFeature(featureKey: String): Boolean {
+        if (isDemo || !hasPlanFeatures) return true
+        return planFeatures.contains(featureKey.trim().lowercase(Locale.US))
+    }
 
     fun canAccessModule(moduleKey: String): Boolean {
+        val mk = moduleKey.trim().lowercase(Locale.US)
+        if (mk == "cattle_feed" && !hasPlanFeature("cattle_feed")) return false
         if (isAdmin) return true
         if (!hasExplicitModules) return true // legacy pre-v3.3.1 session until token/refresh runs
-        return allowedModules.contains(moduleKey.trim().lowercase(Locale.US))
+        return allowedModules.contains(mk)
     }
 
     fun canAccessAny(vararg moduleKeys: String): Boolean {
@@ -67,9 +76,9 @@ data class MobileAuthState(
         return moduleKeys.any { allowedModules.contains(it.trim().lowercase(Locale.US)) }
     }
 
-    val canAddRecord: Boolean get() = isAdmin || canAdd
-    val canEditRecord: Boolean get() = isAdmin || canEdit
-    val canDeleteRecord: Boolean get() = isAdmin || canDelete
+    val canAddRecord: Boolean get() = !planReadOnly && (isAdmin || canAdd)
+    val canEditRecord: Boolean get() = !planReadOnly && (isAdmin || canEdit)
+    val canDeleteRecord: Boolean get() = !planReadOnly && (isAdmin || canDelete)
 }
 
 sealed class LoginResult {
@@ -130,6 +139,13 @@ class MobileApiClient(private val context: Context) {
     fun saveSocietyCode(code: String) {
         val clean = code.trim().uppercase(Locale.US).replace(Regex("[^A-Z0-9_-]"), "").take(36)
         prefs.edit().putString("society_code", clean).apply()
+    }
+
+    fun getLoginMode(): String = (prefs.getString("mobile_login_mode", "staff") ?: "staff").trim().lowercase(Locale.US)
+
+    fun saveLoginMode(mode: String) {
+        val clean = if (mode.trim().equals("member", ignoreCase = true) || mode.trim().equals("producer", ignoreCase = true)) "member" else "staff"
+        prefs.edit().putString("mobile_login_mode", clean).apply()
     }
 
     fun getReadTimeoutMs(): Int = prefs.getInt("native_http_timeout_ms", 25_000).coerceIn(10_000, 60_000)
@@ -429,7 +445,10 @@ class MobileApiClient(private val context: Context) {
             planName = prefs.getString("mobile_plan_name", "") ?: "",
             planStatus = prefs.getString("mobile_plan_status", "active") ?: "active",
             planExpiresAt = prefs.getString("mobile_plan_expires_at", "") ?: "",
-            planReadOnly = prefs.getBoolean("mobile_plan_read_only", false)
+            planReadOnly = prefs.getBoolean("mobile_plan_read_only", false),
+            planFeatures = (prefs.getString("mobile_plan_features", "") ?: "")
+                .split(",").map { it.trim().lowercase(Locale.US) }.filter { it.isNotEmpty() }.toSet(),
+            hasPlanFeatures = prefs.getBoolean("mobile_has_plan_features", false)
         )
     }
 
@@ -447,7 +466,7 @@ class MobileApiClient(private val context: Context) {
             }
         }
         val roleStr = user.optString("role", "")
-        val isAdm = roleStr.equals("admin", ignoreCase = true)
+        val isAdm = roleStr.equals("admin", ignoreCase = true) || roleStr.equals("superadmin", ignoreCase = true)
         val cAdd = if (isAdm) true else user.optBoolean("can_add", true)
         val cEdit = if (isAdm) true else user.optBoolean("can_edit", false)
         val cDel = if (isAdm) true else user.optBoolean("can_delete", false)
@@ -471,7 +490,7 @@ class MobileApiClient(private val context: Context) {
             autoSmsDefault = cfg.optBoolean("auto_send_sms", prefs.getBoolean("auto_sms_default", false)),
             printerWidth = cfg.optString("printer_width", "2inch"),
             billLanguage = cfg.optString("bill_language", "english"),
-            societyName = cfg.optString("society_name", "VRPD-19 Koovadu MPCS"),
+            societyName = cfg.optString("society_name", "Dairy Society"),
             isDemo = root.optBoolean("is_demo", user.optBoolean("is_demo", false)),
             demoExpiresAt = root.optString("demo_expires_at", user.optString("demo_expires_at", "")),
             demoSocietyName = root.optString("demo_society_name", user.optString("demo_society_name", "")),
@@ -482,7 +501,21 @@ class MobileApiClient(private val context: Context) {
             planName = root.optJSONObject("plan")?.optString("plan_name", "") ?: "",
             planStatus = root.optJSONObject("plan")?.optString("status", "active") ?: "active",
             planExpiresAt = root.optJSONObject("plan")?.optString("expires_at", "") ?: "",
-            planReadOnly = root.optJSONObject("plan")?.optBoolean("read_only", false) ?: false
+            planReadOnly = root.optJSONObject("plan")?.optBoolean("read_only", false) ?: false,
+            planFeatures = run {
+                val pObj = root.optJSONObject("plan")
+                val fObj = pObj?.optJSONObject("features")
+                val out = mutableSetOf<String>()
+                if (fObj != null) {
+                    val keys = fObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        if (fObj.optBoolean(k, false)) out.add(k.trim().lowercase(Locale.US))
+                    }
+                }
+                out
+            },
+            hasPlanFeatures = (root.optJSONObject("plan")?.optBoolean("is_tenant", false) == true && root.optJSONObject("plan")?.optJSONObject("features") != null)
         )
         saveTokenSecure(st.token)
         prefs.edit()
@@ -513,6 +546,8 @@ class MobileApiClient(private val context: Context) {
             .putString("mobile_plan_status", st.planStatus)
             .putString("mobile_plan_expires_at", st.planExpiresAt)
             .putBoolean("mobile_plan_read_only", st.planReadOnly)
+            .putString("mobile_plan_features", st.planFeatures.joinToString(","))
+            .putBoolean("mobile_has_plan_features", st.hasPlanFeatures)
             .putString("mobile_demo_expires_at", st.demoExpiresAt)
             .putString("mobile_demo_society_name", st.demoSocietyName)
             .apply()
@@ -560,8 +595,10 @@ class MobileApiClient(private val context: Context) {
                     put("username", username.trim())
                     put("password", password)
                     if (otpChannel.isNotBlank()) put("otp_channel", otpChannel)
+                    val lm = getLoginMode()
+                    put("login_mode", lm)
                     val sc = getSocietyCode()
-                    if (sc.isNotBlank()) put("society_code", sc)
+                    if (lm != "member" && sc.isNotBlank()) put("society_code", sc)
                     GeoTelemetryHelper.attachToJson(context, this, "login")
                 }.toString()
                 val (code, resp) = postJson("${getServerUrl()}/api/mobile/login", body, null)
