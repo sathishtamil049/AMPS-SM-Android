@@ -154,15 +154,15 @@ object HardwarePresets {
     fun parseScaleLine(raw: String, dataType: String = "auto"): ParsedScaleFrame? {
         val clean = raw
             .replace(Regex("[\u0000-\u001F\u007F]"), " ")
-            .replace(Regex("\s+"), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
         if (clean.isEmpty()) return null
 
         val dtype = dataType.trim().lowercase(Locale.US)
         val upper = clean.uppercase(Locale.US)
         val unstable = upper.contains("US,") || upper.startsWith("US ") || upper.contains("UNSTAB")
-        val isKgs = Regex("\bKG\b|KGS|KG\b", RegexOption.IGNORE_CASE).containsMatchIn(clean)
-        val isGrams = !isKgs && Regex("\bGM\b|\bGMS\b|\d\s*G\b", RegexOption.IGNORE_CASE).containsMatchIn(clean)
+        val isKgs = Regex("""\bKG\b|KGS|KG\b""", RegexOption.IGNORE_CASE).containsMatchIn(clean)
+        val isGrams = !isKgs && Regex("""\bGM\b|\bGMS\b|\d\s*G\b""", RegexOption.IGNORE_CASE).containsMatchIn(clean)
 
         // Prefer decimal readings first when multiple numbers appear (e.g., "01 ST,GS,+002.500 kg" -> 2.500)
         val allDec = Regex("""[+-]?\s*\d+\.\d+""").findAll(clean).toList()

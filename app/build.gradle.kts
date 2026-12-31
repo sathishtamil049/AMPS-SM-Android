@@ -31,8 +31,8 @@ android {
         applicationId = "com.smitpark.ampssm"
         minSdk = 24
         targetSdk = 36
-        versionCode = 58
-        versionName = "3.10.0"
+        versionCode = 59
+        versionName = "3.10.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"https://aavin.smitpark.co.in\"")
