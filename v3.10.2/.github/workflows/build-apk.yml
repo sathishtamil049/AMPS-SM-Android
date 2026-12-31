@@ -1,0 +1,113 @@
+name: Build AMPS-SM Android APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Detect Release Signing Secrets & Version
+        id: meta
+        env:
+          KS_B64: ${{ secrets.AMPS_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.AMPS_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AMPS_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.AMPS_KEY_PASSWORD }}
+        run: |
+          VER_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VER_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          echo "version_name=${VER_NAME:-0.0.0}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VER_CODE:-0}" >> "$GITHUB_OUTPUT"
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "signed_release=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets detected -> Building permanently signed Release APK."
+          else
+            echo "signed_release=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release signing secrets not configured yet. Falling back to Debug APK (random signing key per run). Add AMPS_KEYSTORE_BASE64, AMPS_STORE_PASSWORD, AMPS_KEY_ALIAS, AMPS_KEY_PASSWORD in Repository Secrets for seamless in-app auto-updates."
+          fi
+
+      - name: Decode Release Keystore
+        if: steps.meta.outputs.signed_release == 'true'
+        env:
+          KS_B64: ${{ secrets.AMPS_KEYSTORE_BASE64 }}
+        run: |
+          echo "$KS_B64" | tr -d '\r\n ' | base64 --decode > "${{ runner.temp }}/amps_sm_release.jks"
+          ls -lh "${{ runner.temp }}/amps_sm_release.jks"
+
+      - name: Build Permanently Signed Release APK
+        if: steps.meta.outputs.signed_release == 'true'
+        env:
+          AMPS_KEYSTORE_PATH: ${{ runner.temp }}/amps_sm_release.jks
+          AMPS_STORE_PASSWORD: ${{ secrets.AMPS_STORE_PASSWORD }}
+          AMPS_KEY_ALIAS: ${{ secrets.AMPS_KEY_ALIAS }}
+          AMPS_KEY_PASSWORD: ${{ secrets.AMPS_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease --stacktrace
+          mkdir -p dist
+          OUT_APK="dist/AMPS_SM_v${{ steps.meta.outputs.version_name }}_release.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$OUT_APK"
+          APK_SHA=$(sha256sum "$OUT_APK" | awk '{print $1}')
+          APK_SIZE=$(stat -c%s "$OUT_APK")
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1)
+          CERT_INFO="apksigner not found"
+          if [ -n "$APKSIGNER" ]; then
+            CERT_INFO=$("$APKSIGNER" verify --print-certs "$OUT_APK" | grep -E "Signer #1 certificate (SHA-256|DN)" || true)
+          fi
+          {
+            echo "### AMPS-SM Signed Release APK Ready"
+            echo "- **File:** \`$(basename "$OUT_APK")\`"
+            echo "- **Version:** \`v${{ steps.meta.outputs.version_name }}\` (versionCode \`${{ steps.meta.outputs.version_code }}\`)"
+            echo "- **File Size:** \`${APK_SIZE}\` bytes"
+            echo "- **APK SHA-256:** \`${APK_SHA}\`"
+            echo "- **Signing Certificate:**"
+            echo '```'
+            echo "$CERT_INFO"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean Up Temporary Keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/amps_sm_release.jks"
+
+      - name: Upload Permanently Signed Release APK
+        if: steps.meta.outputs.signed_release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMPS-SM-Release-APK
+          path: dist/AMPS_SM_v*_release.apk
+          retention-days: 30
+
+      - name: Build Debug APK (Fallback — Secrets Not Configured)
+        if: steps.meta.outputs.signed_release != 'true'
+        run: |
+          gradle assembleDebug --stacktrace
+          {
+            echo "### Debug APK Built (No Permanent Signing Secrets Yet)"
+            echo "Each GitHub runner generates a different debug certificate. Add the 4 repository secrets (\`AMPS_KEYSTORE_BASE64\`, \`AMPS_STORE_PASSWORD\`, \`AMPS_KEY_ALIAS\`, \`AMPS_KEY_PASSWORD\`) to enable permanent signed Release APKs for seamless in-app updates."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Fallback Debug APK
+        if: steps.meta.outputs.signed_release != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMPS-SM-Android-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30

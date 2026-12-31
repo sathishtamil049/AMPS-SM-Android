@@ -275,6 +275,19 @@ fun NativeProcurementScreen(
         }
     }
 
+    fun countNormalizedServerEntries(code: String, dateIso: String, shiftVal: String): Int {
+        val norm = code.trim().trimStart('0').ifEmpty { "0" }
+        val targetIso = normalizeToIsoDate(dateIso)
+        return serverEntries.count {
+            val rowIso = normalizeToIsoDate(it.optString("proc_date"))
+            val rowSh = it.optString("shift")
+            val rowMc = it.optString("mem_code").trim()
+            rowIso == targetIso &&
+                rowSh.equals(shiftVal, ignoreCase = true) &&
+                (rowMc.equals(code.trim(), ignoreCase = true) || rowMc.trimStart('0').ifEmpty { "0" } == norm)
+        }
+    }
+
     // Live member & duplicate-shift lookup (mirrors web templates/procurement.html lookupMember)
     LaunchedEffect(ui.memCodeInput, ui.procDate, ui.shift, serverEntries.size, pendingCnt, ui.isLoggedIn, ui.isLocked) {
         if (!ui.isLoggedIn || ui.isLocked) return@LaunchedEffect
@@ -310,10 +323,16 @@ fun NativeProcurementScreen(
                 memberNotFoundWarning = j.optString("error", "Member '$code' not found on server.")
             } else {
                 memberNotFoundWarning = null
-                if (j.optBoolean("already_procured", false)) {
+                val sCnt = j.optInt("shift_entry_count", if (j.optBoolean("already_procured", false)) 1 else 0)
+                val maxHit = j.optBoolean("max_entries_reached", sCnt >= 2)
+                if (maxHit) {
+                    val mem = j.optJSONObject("member") ?: JSONObject()
+                    liveDupWarning = "🚫 LIMIT REACHED (2/2): #${mem.optString("mem_code", code)} ${mem.optString("name")} already has 1st + 2nd entry in ${ui.shift} shift (${formatIsoToDisplay(ui.procDate)}). A 3rd entry is NOT permitted."
+                    if (lastBeepedDupKey != dupKey) { lastBeepedDupKey = dupKey; playDuplicateBeep() }
+                } else if (j.optBoolean("already_procured", false)) {
                     val ex = j.optJSONObject("existing_entry") ?: JSONObject()
                     val mem = j.optJSONObject("member") ?: JSONObject()
-                    liveDupWarning = "⚠️ ALREADY PROCURED in ${ui.shift} shift (${formatIsoToDisplay(ui.procDate)}): #${mem.optString("mem_code", code)} ${mem.optString("name")} — Bill ${ex.optString("bill_no")} (${"%.3f".format(Locale.US, ex.optDouble("qty_ltr"))} L, ₹${"%.2f".format(Locale.US, ex.optDouble("gross_amount"))})."
+                    liveDupWarning = "⚠️ ALREADY PROCURED (1/2) in ${ui.shift} shift (${formatIsoToDisplay(ui.procDate)}): #${mem.optString("mem_code", code)} ${mem.optString("name")} — Bill ${ex.optString("bill_no")} (${"%.3f".format(Locale.US, ex.optDouble("qty_ltr"))} L). Enable 2nd Entry exception to save one 2nd entry."
                     if (lastBeepedDupKey != dupKey) { lastBeepedDupKey = dupKey; playDuplicateBeep() }
                 }
             }
@@ -402,6 +421,45 @@ fun NativeProcurementScreen(
         if (!skipZeroRateCheck && stNow.computedRate <= 0.0) {
             pendingAllowDup = allowDup
             zeroRateConfirmMsg = "Calculated rate is ₹0.00/L (${stNow.rateSourceLabel.ifBlank { "No rate match" }}) for FAT $fat / SNF $snf. Check Rate Chart or proceed anyway?"
+            return
+        }
+
+        // 4B) Strict Max 2-Entry Cap (1st + at most ONE 2nd entry; strictly block any 3rd entry!)
+        val localCountNow = vm.countLocalShiftEntries(stNow.procDate, stNow.shift, code)
+        val srvCountNow = countNormalizedServerEntries(code, stNow.procDate, stNow.shift)
+        val combinedKnown = maxOf(localCountNow, srvCountNow)
+        if (combinedKnown >= 2) {
+            playDuplicateBeep()
+            popupMsg = PopupMessage(
+                "Maximum 2 Entries Reached",
+                "Producer #$code already has 2 entries (1st + 2nd) in ${stNow.shift} shift (${formatIsoToDisplay(stNow.procDate)}). A 3rd entry is not allowed.",
+                isError = true
+            )
+            return
+        }
+        if ((allowDup || allowDupChecked) && !skipLiveDupCheck) {
+            actionBusyText = "Verifying 2-entry shift limit..."
+            scope.launch {
+                val lkRes = api.lookupProcurementMember(code, stNow.procDate, stNow.shift)
+                actionBusyText = null
+                val j = lkRes.getOrNull()
+                if (j != null && (j.optBoolean("max_entries_reached", false) || j.optInt("shift_entry_count", 0) >= 2)) {
+                    playDuplicateBeep()
+                    popupMsg = PopupMessage(
+                        "Maximum 2 Entries Reached",
+                        "Producer #$code already has 2 entries (1st + 2nd) on server in ${stNow.shift} shift (${formatIsoToDisplay(stNow.procDate)}). A 3rd entry is not allowed.",
+                        isError = true
+                    )
+                    return@launch
+                }
+                attemptSave(
+                    allowDup = allowDup,
+                    skipInactiveCheck = true,
+                    skipUnknownCheck = true,
+                    skipZeroRateCheck = true,
+                    skipLiveDupCheck = true
+                )
+            }
             return
         }
 
@@ -1283,7 +1341,7 @@ fun NativeProcurementScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = allowDupChecked, onCheckedChange = { allowDupChecked = it })
                         Text(
-                            "Allow Duplicate Entry (same member, same shift)",
+                            "Allow 2nd Entry (max 2 per member/shift)",
                             fontSize = 11.sp,
                             fontWeight = if (allowDupChecked) FontWeight.Bold else FontWeight.Normal,
                             color = if (allowDupChecked) AmpsDanger else AmpsMuted
@@ -1400,8 +1458,19 @@ fun NativeProcurementScreen(
         if (isLoadingShift && serverEntries.isEmpty()) {
             item { AmpsLoadingCard("Loading shift entries...") }
         }
+        val srvSeqById = mutableMapOf<Long, Int>().apply {
+            val seen = mutableMapOf<String, Int>()
+            serverEntries.sortedBy { it.optLong("id", 0L) }.forEach { rowObj ->
+                val sk = "${rowObj.optString("mem_code").trim()}|${normalizeToIsoDate(rowObj.optString("proc_date"))}|${rowObj.optString("shift").uppercase(Locale.US)}"
+                val c = (seen[sk] ?: 0) + 1
+                seen[sk] = c
+                put(rowObj.optLong("id", 0L), c)
+            }
+        }
         items(items = serverEntries, key = { "s_${it.optLong("id", 0L)}_${it.optString("bill_no")}" }) { r ->
             val id = r.optLong("id", 0L)
+            val seqNo = srvSeqById[id] ?: 1
+            val is2nd = seqNo >= 2
             val billNo = r.optString("bill_no", "")
             val mc = r.optString("mem_code", "")
             val mName = r.optString("member_name", "")
@@ -1412,10 +1481,26 @@ fun NativeProcurementScreen(
             val wtr = r.optDouble("water_pct", 0.0)
             val rate = r.optDouble("rate_per_ltr", 0.0)
             val amt = r.optDouble("gross_amount", 0.0)
-            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = if (is2nd) Color(0xFFFFFBEB) else Color.White),
+                border = if (is2nd) BorderStroke(1.2.dp, AmpsWarn) else null,
+                shape = RoundedCornerShape(12.dp)
+            ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("#$mc  $mName", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = AmpsInk, modifier = Modifier.weight(1f))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.weight(1f)) {
+                            Text("#$mc  $mName", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = AmpsInk)
+                            if (is2nd) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(AmpsDairyGold)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                ) {
+                                    Text("${if (seqNo == 2) "2ND" else "${seqNo}TH"}", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
                         Text("₹${"%.2f".format(Locale.US, amt)}", fontWeight = FontWeight.Black, color = AmpsTeal, fontSize = 14.sp)
                     }
                     Text(

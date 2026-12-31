@@ -271,6 +271,8 @@ class MobileApiClient(private val context: Context) {
     fun setAutoTareAfterSave(enabled: Boolean) { prefs.edit().putBoolean("hw_auto_tare_after_save", enabled).apply() }
 
     fun getScaleLiveAutoFill(): Boolean = prefs.getBoolean("hw_scale_live_autofill", true)
+    fun getThermalModelPref(): Int = prefs.getInt("rep_thermal_model", 1).let { if (it == 2) 2 else 1 }
+    fun setThermalModelPref(model: Int) { prefs.edit().putInt("rep_thermal_model", if (model == 2) 2 else 1).apply() }
     fun setScaleLiveAutoFill(enabled: Boolean) { prefs.edit().putBoolean("hw_scale_live_autofill", enabled).apply() }
     fun hasSeenOnboardingGuide(): Boolean = prefs.getBoolean("seen_onboarding_guide_v375", false)
     fun setOnboardingGuideSeen(seen: Boolean = true) { prefs.edit().putBoolean("seen_onboarding_guide_v375", seen).apply() }
@@ -1207,6 +1209,78 @@ class MobileApiClient(private val context: Context) {
                 if (code !in 200..299 || !j.optBoolean("ok", false)) return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
                 Result.success(j)
             } catch (e: Exception) { Result.failure(e) }
+        }
+
+    suspend fun fetchReportQuery(
+        type: String,
+        dateFrom: String,
+        dateTo: String,
+        shift: String = "BOTH",
+        month: String = "",
+        memCode: String = "",
+        detail: Boolean = false,
+        feedMode: String = "all"
+    ): Result<JSONObject> =
+        withContext(Dispatchers.IO) {
+            val tok = getToken()
+            if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+            try {
+                val enc = { s: String -> URLEncoder.encode(s, "UTF-8") }
+                val q = buildString {
+                    append("?type=").append(enc(type))
+                    append("&date_from=").append(enc(dateFrom))
+                    append("&date_to=").append(enc(dateTo))
+                    append("&shift=").append(enc(shift))
+                    if (month.isNotBlank()) append("&month=").append(enc(month))
+                    if (memCode.isNotBlank()) append("&mem_code=").append(enc(memCode.trim()))
+                    if (detail) append("&detail=1")
+                    if (feedMode.isNotBlank()) append("&feed_mode=").append(enc(feedMode))
+                }
+                val (code, resp) = getJson("${getServerUrl()}/api/mobile/reports/query$q", tok)
+                val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+                if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                    return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+                }
+                Result.success(j)
+            } catch (e: Exception) {
+                Result.failure(friendlyNetworkException(e))
+            }
+        }
+
+    suspend fun fetchAnalyticsCompare(
+        cmpMode: String = "month",
+        preset: String = "",
+        monthA: String = "",
+        monthB: String = "",
+        aFrom: String = "",
+        aTo: String = "",
+        bFrom: String = "",
+        bTo: String = ""
+    ): Result<JSONObject> =
+        withContext(Dispatchers.IO) {
+            val tok = getToken()
+            if (tok.isBlank()) return@withContext Result.failure(IllegalStateException("Not signed in"))
+            try {
+                val enc = { s: String -> URLEncoder.encode(s, "UTF-8") }
+                val q = buildString {
+                    append("?cmp_mode=").append(enc(cmpMode))
+                    if (preset.isNotBlank()) append("&preset=").append(enc(preset))
+                    if (monthA.isNotBlank()) append("&month_a=").append(enc(monthA))
+                    if (monthB.isNotBlank()) append("&month_b=").append(enc(monthB))
+                    if (aFrom.isNotBlank()) append("&a_from=").append(enc(aFrom))
+                    if (aTo.isNotBlank()) append("&a_to=").append(enc(aTo))
+                    if (bFrom.isNotBlank()) append("&b_from=").append(enc(bFrom))
+                    if (bTo.isNotBlank()) append("&b_to=").append(enc(bTo))
+                }
+                val (code, resp) = getJson("${getServerUrl()}/api/mobile/analytics/compare$q", tok)
+                val j = safeParseJson(code, resp).getOrElse { return@withContext Result.failure(it) }
+                if (code !in 200..299 || !j.optBoolean("ok", false)) {
+                    return@withContext Result.failure(IllegalStateException(j.optString("error", "HTTP $code")))
+                }
+                Result.success(j)
+            } catch (e: Exception) {
+                Result.failure(friendlyNetworkException(e))
+            }
         }
 
     suspend fun fetchPrintHtml(kind: String, params: Map<String, String>): Result<String> =

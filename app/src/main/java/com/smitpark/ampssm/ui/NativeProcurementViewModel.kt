@@ -273,6 +273,17 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun countLocalShiftEntries(procDate: String, shift: String, memCode: String): Int {
+        val norm = memCode.trim().trimStart('0').ifEmpty { "0" }
+        return allQueue.value.count {
+            it.syncStatus != "FAILED" &&
+                it.procDate == procDate &&
+                it.shift.equals(shift, ignoreCase = true) &&
+                (it.memCode.equals(memCode.trim(), ignoreCase = true) ||
+                    it.memCode.trimStart('0').ifEmpty { "0" } == norm)
+        }
+    }
+
     fun updateServerUrl(newUrl: String): Boolean {
         return api.saveServerUrl(newUrl).fold(
             onSuccess = { clean ->
