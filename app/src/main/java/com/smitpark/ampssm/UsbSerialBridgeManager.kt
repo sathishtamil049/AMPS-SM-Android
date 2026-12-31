@@ -134,11 +134,23 @@ class UsbSerialBridgeManager(
             Thread {
                 val readBuf = ByteArray(1024)
                 val lineBuf = StringBuilder()
+                val prefs = context.getSharedPreferences("amps_sm_prefs", Context.MODE_PRIVATE)
+                val maxFlushLen = if (kind == "scale") 48 else 256
+                var lastRxMs = 0L
+
+                fun flushBuffer() {
+                    val line = lineBuf.toString().trim()
+                    lineBuf.setLength(0)
+                    if (line.isNotEmpty()) {
+                        onLineReceived(kind, line)
+                    }
+                }
+
                 while (holder.running) {
                     try {
-                        val len = port.read(readBuf, 350)
+                        val len = port.read(readBuf, 110)
                         if (len > 0) {
-                            val prefs = context.getSharedPreferences("amps_sm_prefs", Context.MODE_PRIVATE)
+                            lastRxMs = System.currentTimeMillis()
                             val proto = prefs.getString("analyser_protocol", "ascii_cont") ?: "ascii_cont"
                             if (kind == "analyser" && (proto == "bcd_8" || proto == "bcd_stream")) {
                                 val hex = buildString(len * 2) {
@@ -151,23 +163,27 @@ class UsbSerialBridgeManager(
                                 }
                                 continue
                             }
+                            val scaleTerm = if (kind == "scale") (prefs.getString("scale_terminator", "\n") ?: "\n") else "\n"
+                            val customDelim: Char? = when (scaleTerm) {
+                                ";", ",", "\t" -> scaleTerm[0]
+                                else -> null
+                            }
                             val chunk = String(readBuf, 0, len, Charsets.UTF_8)
                             for (ch in chunk) {
-                                if (ch == '\n' || ch == '\r') {
-                                    val line = lineBuf.toString().trim()
-                                    lineBuf.setLength(0)
-                                    if (line.isNotEmpty()) {
-                                        onLineReceived(kind, line)
-                                    }
-                                } else {
+                                val code = ch.code
+                                val isFrameEnd = (ch == '\n' || ch == '\r' || code == 0x03 || code == 0x02 || (customDelim != null && ch == customDelim))
+                                if (isFrameEnd) {
+                                    flushBuffer()
+                                } else if (code >= 0x20 || ch == '\t') {
                                     lineBuf.append(ch)
-                                    if (lineBuf.length > 256) {
-                                        val flushed = lineBuf.toString().trim()
-                                        lineBuf.setLength(0)
-                                        if (flushed.isNotEmpty()) onLineReceived(kind, flushed)
+                                    if (lineBuf.length >= maxFlushLen) {
+                                        flushBuffer()
                                     }
                                 }
                             }
+                        } else if (lineBuf.isNotEmpty() && lastRxMs > 0L && (System.currentTimeMillis() - lastRxMs) >= 95L) {
+                            // Idle-gap flush: immediately deliver scales that stream frames without CR/LF
+                            flushBuffer()
                         }
                     } catch (_: IOException) {
                         break

@@ -266,6 +266,12 @@ class MobileApiClient(private val context: Context) {
     fun setScaleTerminator(term: String) {
         prefs.edit().putString("scale_terminator", term).apply()
     }
+
+    fun getAutoTareAfterSave(): Boolean = prefs.getBoolean("hw_auto_tare_after_save", true)
+    fun setAutoTareAfterSave(enabled: Boolean) { prefs.edit().putBoolean("hw_auto_tare_after_save", enabled).apply() }
+
+    fun getScaleLiveAutoFill(): Boolean = prefs.getBoolean("hw_scale_live_autofill", true)
+    fun setScaleLiveAutoFill(enabled: Boolean) { prefs.edit().putBoolean("hw_scale_live_autofill", enabled).apply() }
     fun hasSeenOnboardingGuide(): Boolean = prefs.getBoolean("seen_onboarding_guide_v375", false)
     fun setOnboardingGuideSeen(seen: Boolean = true) { prefs.edit().putBoolean("seen_onboarding_guide_v375", seen).apply() }
 

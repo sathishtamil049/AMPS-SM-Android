@@ -80,6 +80,14 @@ data class NativeProcUiState(
     val leaveToWebTick: Int = 0,
     val scaleStatus: String = "Disconnected",
     val analyserStatus: String = "Disconnected",
+    val scaleConnected: Boolean = false,
+    val analyserConnected: Boolean = false,
+    val liveScaleLtr: Double? = null,
+    val liveScaleDisplay: String = "",
+    val liveScaleStable: Boolean = true,
+    val scaleFrameTick: Long = 0L,
+    val scaleLiveAutoFill: Boolean = true,
+    val autoTareAfterSave: Boolean = true,
     val lastReceiptText: String = "",
     val lastReceiptWidth: String = "2inch",
     val syncTick: Int = 0
@@ -103,6 +111,10 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _serialLogs = MutableStateFlow<List<String>>(emptyList())
     val serialLogs: StateFlow<List<String>> = _serialLogs.asStateFlow()
+
+    /** Wired by MainActivity to send raw serial commands over active USB-OTG or Bluetooth SPP scale link. */
+    @Volatile
+    var onSendScaleCommand: ((String) -> Boolean)? = null
 
     private val filterPair = MutableStateFlow(
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) to
@@ -149,6 +161,8 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
             idleTimeoutMinutes = api.getIdleTimeoutMinutes(),
             leaveGuardHwWarn = api.getLeaveGuardHwWarn(),
             shiftCutoffHour = api.getShiftCutoffHour(),
+            scaleLiveAutoFill = api.getScaleLiveAutoFill(),
+            autoTareAfterSave = api.getAutoTareAfterSave(),
             procDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()),
             shift = if (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) < api.getShiftCutoffHour()) "AM" else "PM",
             showKgs = api.getShowKgsPref(saved.showKgsDefault),
@@ -823,38 +837,114 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun onHardwareLine(kind: String, line: String) {
-        val clean = line.trim()
-        appendSerialLog("RX-${kind.uppercase(Locale.US)}", clean)
-        val numMatch = Regex("""[-+]?\d+(?:\.\d+)?""").find(clean)?.value?.toDoubleOrNull()
-        if (kind == "scale") {
-            _ui.value = _ui.value.copy(scaleStatus = clean.take(28))
-            if (numMatch != null && numMatch > 0) {
-                val isKgs = clean.contains("kg", ignoreCase = true)
+    fun toggleScaleLiveAutoFill(enabled: Boolean) {
+        api.setScaleLiveAutoFill(enabled)
+        _ui.value = _ui.value.copy(scaleLiveAutoFill = enabled)
+        if (enabled) {
+            val lv = _ui.value.liveScaleLtr
+            if (lv != null) {
                 val kgsFac = _ui.value.auth.kgsFactor.takeIf { it > 0 } ?: 1.030
-                val ltr = if (isKgs) numMatch / kgsFac else numMatch
-                _ui.value = _ui.value.copy(qtyLtrInput = "%.3f".format(Locale.US, ltr), kgsInput = "%.3f".format(Locale.US, ltr * kgsFac))
-                recomputeRate()
-            }
-        } else if (kind == "analyser") {
-            _ui.value = _ui.value.copy(analyserStatus = clean.take(28))
-            val parsed = HardwarePresets.parseAnalyserLine(clean, api.getAnalyserProtocol())
-            if (parsed != null && !parsed.waiting) {
                 _ui.value = _ui.value.copy(
-                    fatInput = "%.1f".format(Locale.US, normalizeFatSnf(parsed.fat.toString())),
-                    snfInput = "%.1f".format(Locale.US, normalizeFatSnf(parsed.snf.toString())),
-                    lrInput = "%.2f".format(Locale.US, parsed.clr),
-                    waterInput = "%.2f".format(Locale.US, parsed.water)
+                    qtyLtrInput = "%.3f".format(Locale.US, lv),
+                    kgsInput = "%.3f".format(Locale.US, lv * kgsFac)
                 )
                 recomputeRate()
             }
         }
     }
 
+    fun toggleAutoTareAfterSave(enabled: Boolean) {
+        api.setAutoTareAfterSave(enabled)
+        _ui.value = _ui.value.copy(autoTareAfterSave = enabled)
+    }
+
+    fun tareScaleNow(silent: Boolean = false): Boolean {
+        val st = _ui.value
+        val tareCmd = st.auth.tareCommand.trim().ifBlank { "T" }
+        val payload = if (tareCmd.endsWith("\r") || tareCmd.endsWith("\n")) tareCmd else "$tareCmd\r\n"
+        val sent = onSendScaleCommand?.invoke(payload) == true
+        appendSerialLog("TX-SCALE", if (sent) "TARE ($tareCmd)" else "TARE FAILED (not connected)")
+        if (sent) {
+            _ui.value = _ui.value.copy(
+                liveScaleLtr = 0.0,
+                liveScaleDisplay = "0.000",
+                qtyLtrInput = if (st.scaleLiveAutoFill) "0.000" else "",
+                kgsInput = if (st.scaleLiveAutoFill) "0.000" else "",
+                computedAmount = 0.0,
+                scaleFrameTick = System.currentTimeMillis()
+            )
+            if (!silent) {
+                notifyBanner("Tare command ('$tareCmd') sent to weighing scale.", isError = false, pushSystem = false)
+            }
+        } else if (!silent) {
+            notifyBanner("Weighing scale not connected (USB-OTG / Bluetooth).", isError = true, pushSystem = false)
+        }
+        return sent
+    }
+
+    fun onHardwareLine(kind: String, line: String) {
+        val clean = line.trim()
+        if (clean.isEmpty()) return
+        appendSerialLog("RX-${kind.uppercase(Locale.US)}", clean)
+        val st = _ui.value
+        val canAutoFillHw = st.auth.hasPlanFeature("hardware_serial") && !st.auth.planReadOnly
+        if (kind == "scale") {
+            val parsed = HardwarePresets.parseScaleLine(clean, api.getScaleDataType())
+            if (parsed != null) {
+                val kgsFac = st.auth.kgsFactor.takeIf { it > 0 } ?: 1.030
+                val ltr = if (parsed.isKgs) parsed.value / kgsFac else parsed.value
+                val ltrDisp = "%.3f".format(Locale.US, ltr)
+                val kgsDisp = "%.3f".format(Locale.US, ltr * kgsFac)
+                val shouldFill = canAutoFillHw && st.scaleLiveAutoFill
+                _ui.value = st.copy(
+                    scaleConnected = true,
+                    scaleStatus = if (parsed.stable) "${ltrDisp} L (Live)" else "${ltrDisp} L (~)",
+                    liveScaleLtr = ltr,
+                    liveScaleDisplay = ltrDisp,
+                    liveScaleStable = parsed.stable,
+                    scaleFrameTick = System.currentTimeMillis(),
+                    qtyLtrInput = if (shouldFill) ltrDisp else st.qtyLtrInput,
+                    kgsInput = if (shouldFill) kgsDisp else st.kgsInput
+                )
+                if (shouldFill) {
+                    recomputeRate()
+                }
+            } else {
+                _ui.value = st.copy(scaleStatus = clean.take(28))
+            }
+        } else if (kind == "analyser") {
+            _ui.value = st.copy(analyserConnected = true, analyserStatus = clean.take(28))
+            if (canAutoFillHw) {
+                val parsed = HardwarePresets.parseAnalyserLine(clean, api.getAnalyserProtocol())
+                if (parsed != null && !parsed.waiting) {
+                    _ui.value = _ui.value.copy(
+                        fatInput = "%.1f".format(Locale.US, normalizeFatSnf(parsed.fat.toString())),
+                        snfInput = "%.1f".format(Locale.US, normalizeFatSnf(parsed.snf.toString())),
+                        lrInput = "%.2f".format(Locale.US, parsed.clr),
+                        waterInput = "%.2f".format(Locale.US, parsed.water)
+                    )
+                    recomputeRate()
+                }
+            }
+        }
+    }
+
     fun onHardwareStatus(kind: String, status: String) {
         appendSerialLog("ST-${kind.uppercase(Locale.US)}", status)
-        if (kind == "scale") _ui.value = _ui.value.copy(scaleStatus = status)
-        else if (kind == "analyser") _ui.value = _ui.value.copy(analyserStatus = status)
+        val isConn = status.startsWith("connected")
+        if (kind == "scale") {
+            _ui.value = _ui.value.copy(
+                scaleStatus = status,
+                scaleConnected = isConn,
+                liveScaleLtr = if (isConn) _ui.value.liveScaleLtr else null,
+                liveScaleDisplay = if (isConn) _ui.value.liveScaleDisplay else ""
+            )
+        } else if (kind == "analyser") {
+            _ui.value = _ui.value.copy(
+                analyserStatus = status,
+                analyserConnected = isConn
+            )
+        }
     }
 
     fun toggleTts(enabled: Boolean) { _ui.value = _ui.value.copy(ttsEnabled = enabled) }
@@ -1165,6 +1255,10 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
                 lastReceiptText = receiptText,
                 syncTick = _ui.value.syncTick + 1
             )
+            // Automatically Tare weighing scale (USB-OTG or Bluetooth SPP) after entry save
+            if (st.autoTareAfterSave && st.scaleConnected) {
+                tareScaleNow(silent = true)
+            }
             val modeTag = if (st.isManualShiftMode) " [MANUAL]" else ""
             val savedMsg = "Saved #$code $memberName\n${formatIsoToDisplay(st.procDate)} • ${st.shift} Shift$modeTag\n${"%.3f".format(Locale.US, qty)} L  •  FAT $fat  •  SNF $snf\nRate: ₹${"%.2f".format(Locale.US, rate)}/L  •  Total: ₹${"%.2f".format(Locale.US, gross)}"
             notifyBanner(

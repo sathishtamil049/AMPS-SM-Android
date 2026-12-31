@@ -8,8 +8,6 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -86,11 +84,67 @@ class BluetoothSppManager(
                     active[kind] = holder
                     onStatusChanged(kind, "connected:BT ${device.name ?: mac}")
 
-                    val reader = BufferedReader(InputStreamReader(sock.inputStream))
+                    val inStream = sock.inputStream
+                    val readBuf = ByteArray(1024)
+                    val lineBuf = StringBuilder()
+                    val prefs = context.getSharedPreferences("amps_sm_prefs", Context.MODE_PRIVATE)
+                    val maxFlushLen = if (kind == "scale") 48 else 256
+
+                    fun flushBtBuffer() {
+                        val line = lineBuf.toString().trim()
+                        lineBuf.setLength(0)
+                        if (line.isNotEmpty()) {
+                            onLineReceived(kind, line)
+                        }
+                    }
+
                     while (holder.running && userCancelled[kind] != true) {
-                        val line = reader.readLine() ?: break
-                        if (line.isNotBlank()) {
-                            onLineReceived(kind, line.trim())
+                        val len = inStream.read(readBuf)
+                        if (len < 0) break
+                        if (len == 0) continue
+
+                        val proto = prefs.getString("analyser_protocol", "ascii_cont") ?: "ascii_cont"
+                        if (kind == "analyser" && (proto == "bcd_8" || proto == "bcd_stream")) {
+                            val hex = buildString(len * 2) {
+                                for (i in 0 until len) append("%02X".format(readBuf[i].toInt() and 0xFF))
+                            }
+                            lineBuf.append(hex)
+                            if (lineBuf.length >= 16) {
+                                onLineReceived(kind, lineBuf.toString())
+                                if (lineBuf.length > 48) lineBuf.delete(0, lineBuf.length - 16)
+                            }
+                            continue
+                        }
+
+                        val scaleTerm = if (kind == "scale") (prefs.getString("scale_terminator", "\n") ?: "\n") else "\n"
+                        val customDelim: Char? = when (scaleTerm) {
+                            ";", ",", "\t" -> scaleTerm[0]
+                            else -> null
+                        }
+                        var emittedInPacket = false
+                        val chunk = String(readBuf, 0, len, Charsets.UTF_8)
+                        for (ch in chunk) {
+                            val code = ch.code
+                            val isFrameEnd = (ch == '\n' || ch == '\r' || code == 0x03 || code == 0x02 || (customDelim != null && ch == customDelim))
+                            if (isFrameEnd) {
+                                if (lineBuf.isNotEmpty()) {
+                                    flushBtBuffer()
+                                    emittedInPacket = true
+                                }
+                            } else if (code >= 0x20 || ch == '\t') {
+                                lineBuf.append(ch)
+                                if (lineBuf.length >= maxFlushLen) {
+                                    flushBtBuffer()
+                                    emittedInPacket = true
+                                }
+                            }
+                        }
+                        // If a Bluetooth scale emits delimiter-less packets containing a complete decimal reading, flush when packet drains
+                        if (kind == "scale" && !emittedInPacket && lineBuf.isNotEmpty() && inStream.available() == 0) {
+                            val curStr = lineBuf.toString()
+                            if (curStr.contains('.') && curStr.any { it.isDigit() } && curStr.length >= 4) {
+                                flushBtBuffer()
+                            }
                         }
                     }
                 } catch (e: Exception) {

@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -149,7 +151,8 @@ fun NativeProcurementScreen(
     vm: NativeProcurementViewModel,
     onPrintReceipt: (widthMode: String, title: String, text: String) -> Unit,
     onExportBackup: () -> Unit,
-    onOpenRateChart: () -> Unit = {}
+    onOpenRateChart: () -> Unit = {},
+    onOpenHardware: () -> Unit = {}
 ) {
     val ui by vm.ui.collectAsState()
     val members by vm.members.collectAsState()
@@ -892,6 +895,95 @@ fun NativeProcurementScreen(
                                     filterShift = vm.ui.value.shift
                                 }) {
                                     Text("↺ Live Auto", fontSize = 11.sp, color = AmpsTeal, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    // Live Weighing Scale & Analyzer Continuity Strip (USB-OTG & Bluetooth SPP)
+                    if (ui.scaleConnected || ui.analyserConnected) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = if (ui.scaleConnected) Color(0xFFECFDF5) else AmpsSurfaceAlt),
+                            border = BorderStroke(1.dp, if (ui.scaleConnected) AmpsSuccess.copy(alpha = 0.45f) else AmpsBorder),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                                        AmpsLiveDot(color = if (ui.scaleConnected) AmpsSuccess else AmpsInfo, sizeDp = 8)
+                                        Column {
+                                            Text(
+                                                if (ui.scaleConnected) {
+                                                    val wtDisp = ui.liveScaleDisplay.ifBlank { "0.000" }
+                                                    "⚖️ Scale Live: $wtDisp L${if (!ui.liveScaleStable) " (~)" else ""}"
+                                                } else {
+                                                    "🧪 Analyser Connected"
+                                                },
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = AmpsDairyGreen
+                                            )
+                                            if (ui.analyserConnected && ui.scaleConnected) {
+                                                Text("🧪 Analyser Live · Auto-fill active", fontSize = 9.5.sp, color = AmpsMuted)
+                                            }
+                                        }
+                                    }
+                                    if (ui.scaleConnected) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            OutlinedButton(
+                                                onClick = { vm.toggleScaleLiveAutoFill(!ui.scaleLiveAutoFill) },
+                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                                shape = RoundedCornerShape(8.dp),
+                                                border = BorderStroke(1.dp, if (ui.scaleLiveAutoFill) AmpsSuccess else AmpsWarn),
+                                                modifier = Modifier.height(30.dp)
+                                            ) {
+                                                Text(
+                                                    if (ui.scaleLiveAutoFill) "Live ON" else "Hold",
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = if (ui.scaleLiveAutoFill) AmpsSuccess else Color(0xFFB45309)
+                                                )
+                                            }
+                                            Button(
+                                                onClick = { vm.tareScaleNow(silent = false) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),
+                                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.height(30.dp)
+                                            ) {
+                                                Text("Tare (T)", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (ui.scaleConnected) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { vm.toggleAutoTareAfterSave(!ui.autoTareAfterSave) }) {
+                                            Checkbox(
+                                                checked = ui.autoTareAfterSave,
+                                                onCheckedChange = vm::toggleAutoTareAfterSave,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Auto-Tare after Save (${ui.auth.tareCommand.ifBlank { "T" }})", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AmpsNavy)
+                                        }
+                                        Text(
+                                            "Hardware ⚙",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AmpsTeal,
+                                            modifier = Modifier.clickable { onOpenHardware() }
+                                        )
+                                    }
                                 }
                             }
                         }

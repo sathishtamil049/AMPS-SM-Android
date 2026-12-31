@@ -18,6 +18,14 @@ data class ParsedAnalyserFrame(
     val waiting: Boolean = false
 )
 
+data class ParsedScaleFrame(
+    val value: Double,
+    val isKgs: Boolean,
+    val isGrams: Boolean,
+    val stable: Boolean,
+    val rawClean: String
+)
+
 object HardwarePresets {
     val ANALYSER_PRESETS = listOf(
         AnalyserPreset("universal_auto", "Universal Auto-Detect", 9600, "auto", "Automatically decode any machine brand telemetry"),
@@ -134,5 +142,53 @@ object HardwarePresets {
             return ParsedAnalyserFrame(nums[0], nums[1], nums.getOrElse(2) { 0.0 }, nums.getOrElse(3) { 0.0 })
         }
         return null
+    }
+
+    /**
+     * Parse continuous weighing scale telemetry (USB-OTG & Bluetooth SPP).
+     * Supports Essae, Eagle, Sansui, Phoenix, Citizen, REIL, Mettler, and plain numeric streams.
+     * - Extracts the LATEST valid numeric reading in a burst chunk (never stale first value)
+     * - Accepts 0.000 and tiny negative tare drift (-0.15..0.0 -> 0.000) for continuous live updates
+     * - Detects kg / g / L units and stable (ST) vs unstable (US) flags
+     */
+    fun parseScaleLine(raw: String, dataType: String = "auto"): ParsedScaleFrame? {
+        val clean = raw
+            .replace(Regex("[\u0000-\u001F\u007F]"), " ")
+            .replace(Regex("\s+"), " ")
+            .trim()
+        if (clean.isEmpty()) return null
+
+        val dtype = dataType.trim().lowercase(Locale.US)
+        val upper = clean.uppercase(Locale.US)
+        val unstable = upper.contains("US,") || upper.startsWith("US ") || upper.contains("UNSTAB")
+        val isKgs = Regex("\bKG\b|KGS|KG\b", RegexOption.IGNORE_CASE).containsMatchIn(clean)
+        val isGrams = !isKgs && Regex("\bGM\b|\bGMS\b|\d\s*G\b", RegexOption.IGNORE_CASE).containsMatchIn(clean)
+
+        // Prefer decimal readings first when multiple numbers appear (e.g., "01 ST,GS,+002.500 kg" -> 2.500)
+        val allDec = Regex("""[+-]?\s*\d+\.\d+""").findAll(clean).toList()
+        val chosenStr = if (allDec.isNotEmpty()) {
+            allDec.last().value
+        } else {
+            val allNum = Regex("""[+-]?\s*\d+(?:\.\d+)?""").findAll(clean).toList()
+            allNum.lastOrNull()?.value
+        } ?: return null
+
+        val rawVal = chosenStr.replace(" ", "").toDoubleOrNull() ?: return null
+        val adjusted = if (isGrams && kotlin.math.abs(rawVal) >= 1.0) rawVal / 1000.0 else rawVal
+        // Clamp tiny negative tare drift (e.g., -0.005) to 0.0 so live weight returns cleanly to zero
+        val clamped = when {
+            adjusted < -0.15 -> return null
+            adjusted < 0.0 -> 0.0
+            adjusted > 9999.0 -> return null
+            else -> adjusted
+        }
+        val effectiveKgs = if (dtype == "kg" || dtype == "kgs") true else if (dtype == "ltr" || dtype == "litres") false else (isKgs || isGrams)
+        return ParsedScaleFrame(
+            value = clamped,
+            isKgs = effectiveKgs,
+            isGrams = isGrams,
+            stable = !unstable,
+            rawClean = clean
+        )
     }
 }

@@ -799,7 +799,7 @@ fun NativeDiagnosticsScreen(
                             val dispFat = if (demoTestMode) "4.50" else ui.fatInput.ifBlank { "--.-" }
                             val dispSnf = if (demoTestMode) "8.55" else ui.snfInput.ifBlank { "--.-" }
                             val dispClr = if (demoTestMode) "28.5" else ui.lrInput.ifBlank { "--.-" }
-                            val dispWt = if (demoTestMode) "12.50" else ui.qtyLtrInput.ifBlank { "--.-" }
+                            val dispWt = if (demoTestMode) "12.50" else ui.liveScaleDisplay.ifBlank { ui.qtyLtrInput.ifBlank { "--.-" } }
 
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                                 LiveReadingBox("FAT (%)", dispFat, Color(0xFFEFF6FF), Color(0xFF1D4ED8), Modifier.weight(1f))
@@ -883,7 +883,7 @@ fun NativeDiagnosticsScreen(
                                         if (serialLogs.isEmpty()) {
                                             Text("(waiting for serial frames...)", color = Color(0xFF94A3B8), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                                         } else {
-                                            serialLogs.takeLast(6).forEach { ln ->
+                                            serialLogs.take(6).forEach { ln ->
                                                 Text(ln, color = Color(0xFFE2E8F0), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
                                             }
                                         }
@@ -952,9 +952,8 @@ fun NativeDiagnosticsScreen(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("Scale Reading Ends With", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AmpsNavy)
                             OutlinedButton(onClick = {
-                                val ok = actions.sendRawCommand("scale", "T\r\n")
-                                vm.notifyBanner(if (ok) "Zero/Tare sent to scale" else "Connect scale first", isError = !ok)
-                            }) { Text("Zero Scale", fontSize = 10.5.sp) }
+                                vm.tareScaleNow(silent = false)
+                            }) { Text("Zero / Tare Scale", fontSize = 10.5.sp) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             listOf("\n" to "New line (\n)", "\r\n" to "CRLF (\r\n)", "\r" to "CR (\r)").forEach { (k, lbl) ->
@@ -1088,8 +1087,10 @@ fun NativeDiagnosticsScreen(
                                     Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(u.label, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AmpsInk)
                                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                                            DiagActionPill("Scale 9600", AmpsNavy) { actions.connectUsb("scale", u.deviceId, 9600); refreshAll() }
-                                            DiagActionPill("Anal. 2400", AmpsTeal) { actions.connectUsb("analyser", u.deviceId, 2400); refreshAll() }
+                                            val effScBaud = if (scaleBaudPref > 0) scaleBaudPref else 9600
+                                            val effAnBaud = if (analyzerBaudPref > 0) analyzerBaudPref else api.getAnalyserBaud().takeIf { it > 0 } ?: 2400
+                                            DiagActionPill("Scale $effScBaud", AmpsNavy) { actions.connectUsb("scale", u.deviceId, effScBaud); refreshAll() }
+                                            DiagActionPill("Anal. $effAnBaud", AmpsTeal) { actions.connectUsb("analyser", u.deviceId, effAnBaud); refreshAll() }
                                             DiagActionPill("★ Def Scale", AmpsIndigo) { actions.setDefaultScale("USBID:${u.deviceId}", u.label); refreshAll() }
                                             DiagActionPill("★ Def Anal.", AmpsPurple) { actions.setDefaultAnalyser("USBID:${u.deviceId}", u.label); refreshAll() }
                                         }

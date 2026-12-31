@@ -181,6 +181,13 @@ class MainActivity : AppCompatActivity() {
             onLineReceived = { kind, line -> dispatchSerialLineToWeb(kind, line) },
             onStatusChanged = { kind, status -> dispatchSerialStatusToWeb(kind, status) }
         )
+        nativeVm.onSendScaleCommand = { cmd ->
+            when {
+                usbSerial.isConnected("scale") -> usbSerial.send("scale", cmd)
+                btSerial.isConnected("scale") -> btSerial.send("scale", cmd)
+                else -> false
+            }
+        }
 
         btPrinter = BluetoothThermalPrinter(this)
         usbPrinter = UsbThermalPrinterManager(this, btPrinter)
@@ -981,8 +988,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun tryAutoConnectDefaultHardware() {
         if (!prefs.getBoolean("native_hw_autoconnect", false)) return
-        connectDefaultTargetForKind("scale", 9600)
-        connectDefaultTargetForKind("analyser", 2400)
+        val _scB = MobileApiClient(this).getScaleBaudPref().takeIf { it > 0 } ?: 9600
+        val _anB = MobileApiClient(this).getAnalyserBaud().takeIf { it > 0 } ?: 2400
+        connectDefaultTargetForKind("scale", _scB)
+        connectDefaultTargetForKind("analyser", _anB)
     }
 
     private fun connectDefaultTargetForKind(kind: String, baud: Int) {
@@ -1143,8 +1152,10 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putBoolean("native_hw_autoconnect", enabled).apply()
             }
             override fun connectDefaultHardware() {
-                connectDefaultTargetForKind("scale", 9600)
-                connectDefaultTargetForKind("analyser", 2400)
+                val _scB = MobileApiClient(this@MainActivity).getScaleBaudPref().takeIf { it > 0 } ?: 9600
+                val _anB = MobileApiClient(this@MainActivity).getAnalyserBaud().takeIf { it > 0 } ?: 2400
+                connectDefaultTargetForKind("scale", _scB)
+                connectDefaultTargetForKind("analyser", _anB)
             }
             override fun getPrinterTransport(): String = btPrinter.getPrinterTransport()
             override fun listUsbPrinters(): List<UsbPrinterRow> = usbPrinter.listUsbPrinters().map {
