@@ -801,11 +801,45 @@ fun NativeDiagnosticsScreen(
                             val dispClr = if (demoTestMode) "28.5" else ui.lrInput.ifBlank { "--.-" }
                             val dispWt = if (demoTestMode) "12.50" else ui.liveScaleDisplay.ifBlank { ui.qtyLtrInput.ifBlank { "--.-" } }
 
+                            val isNegWt = !demoTestMode && ((ui.liveScaleLtr ?: 0.0) < 0.0)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                                 LiveReadingBox("FAT (%)", dispFat, Color(0xFFEFF6FF), Color(0xFF1D4ED8), Modifier.weight(1f))
                                 LiveReadingBox("SNF (%)", dispSnf, Color(0xFFECFDF5), Color(0xFF0F766E), Modifier.weight(1f))
                                 LiveReadingBox("CLR", dispClr, Color(0xFFF5F3FF), Color(0xFF7C3AED), Modifier.weight(1f))
-                                LiveReadingBox("Weight", dispWt, Color(0xFFF0FDF4), Color(0xFF15803D), Modifier.weight(1f))
+                                LiveReadingBox(
+                                    "Weight",
+                                    dispWt,
+                                    if (isNegWt) Color(0xFFFEF2F2) else Color(0xFFF0FDF4),
+                                    if (isNegWt) Color(0xFFB91C1C) else Color(0xFF15803D),
+                                    Modifier.weight(1f)
+                                )
+                            }
+
+                            if (!demoTestMode && ui.scaleConnected && ui.liveScaleRaw.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isNegWt) Color(0xFFFEF2F2) else Color(0xFFF0FDF4))
+                                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Live RX: ${ui.liveScaleRaw}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = if (isNegWt) Color(0xFFB91C1C) else Color(0xFF166534)
+                                    )
+                                    Text(
+                                        "Tare (T)",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = AmpsDairyGreen,
+                                        modifier = Modifier.clickable { vm.tareScaleNow(silent = false) }
+                                    )
+                                }
                             }
 
                             Button(
@@ -816,10 +850,20 @@ fun NativeDiagnosticsScreen(
                                         vm.onSnfChanged("8.55")
                                         vm.appendSerialLog("DEMO", "FAT:4.50 SNF:8.55 CLR:28.5 WT:12.50L")
                                         vm.notifyBanner("Demo telemetry pushed to Collection screen (4.50 / 8.55 / 12.50 L)", isError = false)
+                                    } else if (scaleLive || analLive) {
+                                        refreshAll()
+                                        val scTxt = if (scaleLive) "Scale Live: ${ui.liveScaleDisplay.ifBlank { "waiting" }} L (${ui.liveScaleRaw.ifBlank { "connected" }})" else "Scale OFF"
+                                        val anTxt = if (analLive) "Analyser Live" else "Analyser OFF"
+                                        vm.notifyBanner("✓ $scTxt · $anTxt", isError = false)
                                     } else {
                                         actions.connectDefaultHardware()
+                                        val usbNow = actions.listUsbDevices()
+                                        if (!actions.isKindConnected("scale") && usbNow.isNotEmpty() && scaleConnMode == "usb_scale") {
+                                            val effB = if (scaleBaudPref > 0) scaleBaudPref else 9600
+                                            actions.connectUsb("scale", usbNow.first().deviceId, effB)
+                                        }
                                         refreshAll()
-                                        vm.notifyBanner("Testing & reconnecting configured hardware...", isError = false)
+                                        vm.notifyBanner("Testing & connecting configured hardware...", isError = false)
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),

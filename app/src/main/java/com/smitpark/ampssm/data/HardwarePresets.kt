@@ -161,10 +161,11 @@ object HardwarePresets {
         val dtype = dataType.trim().lowercase(Locale.US)
         val upper = clean.uppercase(Locale.US)
         val unstable = upper.contains("US,") || upper.startsWith("US ") || upper.contains("UNSTAB")
-        val isKgs = Regex("""\bKG\b|KGS|KG\b""", RegexOption.IGNORE_CASE).containsMatchIn(clean)
-        val isGrams = !isKgs && Regex("""\bGM\b|\bGMS\b|\d\s*G\b""", RegexOption.IGNORE_CASE).containsMatchIn(clean)
+        val isLitres = Regex("""\bLT\b|\bLTR\b|\bLTRS\b|\d\s*LT\b|\d\s*L\b""", RegexOption.IGNORE_CASE).containsMatchIn(clean)
+        val isKgs = !isLitres && Regex("""\bKG\b|KGS|KG\b""", RegexOption.IGNORE_CASE).containsMatchIn(clean)
+        val isGrams = !isLitres && !isKgs && Regex("""\bGM\b|\bGMS\b|\d\s*G\b""", RegexOption.IGNORE_CASE).containsMatchIn(clean)
 
-        // Prefer decimal readings first when multiple numbers appear (e.g., "01 ST,GS,+002.500 kg" -> 2.500)
+        // Prefer decimal readings first when multiple numbers appear (e.g., "01 ST,GS,-0000.40 Lt" -> -0.40, "+0.000lt" -> 0.0)
         val allDec = Regex("""[+-]?\s*\d+\.\d+""").findAll(clean).toList()
         val chosenStr = if (allDec.isNotEmpty()) {
             allDec.last().value
@@ -175,16 +176,17 @@ object HardwarePresets {
 
         val rawVal = chosenStr.replace(" ", "").toDoubleOrNull() ?: return null
         val adjusted = if (isGrams && kotlin.math.abs(rawVal) >= 1.0) rawVal / 1000.0 else rawVal
-        // Clamp tiny negative tare drift (e.g., -0.005) to 0.0 so live weight returns cleanly to zero
-        val clamped = when {
-            adjusted < -0.15 -> return null
-            adjusted < 0.0 -> 0.0
-            adjusted > 9999.0 -> return null
-            else -> adjusted
+        if (adjusted < -9999.0 || adjusted > 9999.0) return null
+        // Normalize -0.000 to clean 0.0 while preserving BOTH negative (e.g. -0.400) and positive (e.g. +2.500) live values
+        val normalized = if (kotlin.math.abs(adjusted) < 0.00005) 0.0 else adjusted
+        val effectiveKgs = when {
+            dtype == "kg" || dtype == "kgs" -> true
+            dtype == "ltr" || dtype == "litres" || dtype == "lt" -> false
+            isLitres -> false
+            else -> (isKgs || isGrams)
         }
-        val effectiveKgs = if (dtype == "kg" || dtype == "kgs") true else if (dtype == "ltr" || dtype == "litres") false else (isKgs || isGrams)
         return ParsedScaleFrame(
-            value = clamped,
+            value = normalized,
             isKgs = effectiveKgs,
             isGrams = isGrams,
             stable = !unstable,

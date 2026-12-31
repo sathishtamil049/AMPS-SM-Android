@@ -358,6 +358,14 @@ fun NativeProcurementScreen(
         val snf = vm.normalizeFatSnf(stNow.snfInput)
 
         // 1) Mandatory range checks (matches web api_procurement_save)
+        if (qty < 0.0) {
+            popupMsg = PopupMessage(
+                "Negative Scale Weight",
+                "Scale reading is ${"%.3f".format(Locale.US, qty)} L. Tap Tare (T) or place the milk can on the scale before saving.",
+                isError = true
+            )
+            return
+        }
         if (code.isBlank() || qty <= 0.0 || fat <= 0.0 || snf <= 0.0 || fat > 12.0 || snf > 12.0) {
             popupMsg = PopupMessage(
                 "Invalid Entry",
@@ -902,9 +910,20 @@ fun NativeProcurementScreen(
 
                     // Live Weighing Scale & Analyzer Continuity Strip (USB-OTG & Bluetooth SPP)
                     if (ui.scaleConnected || ui.analyserConnected) {
+                        val isNegScale = ui.scaleConnected && ((ui.liveScaleLtr ?: 0.0) < 0.0)
+                        val stripBg = when {
+                            isNegScale -> Color(0xFFFEF2F2)
+                            ui.scaleConnected -> Color(0xFFECFDF5)
+                            else -> AmpsSurfaceAlt
+                        }
+                        val stripBorder = when {
+                            isNegScale -> AmpsDanger.copy(alpha = 0.55f)
+                            ui.scaleConnected -> AmpsSuccess.copy(alpha = 0.45f)
+                            else -> AmpsBorder
+                        }
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = if (ui.scaleConnected) Color(0xFFECFDF5) else AmpsSurfaceAlt),
-                            border = BorderStroke(1.dp, if (ui.scaleConnected) AmpsSuccess.copy(alpha = 0.45f) else AmpsBorder),
+                            colors = CardDefaults.cardColors(containerColor = stripBg),
+                            border = BorderStroke(1.dp, stripBorder),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -915,7 +934,7 @@ fun NativeProcurementScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                                        AmpsLiveDot(color = if (ui.scaleConnected) AmpsSuccess else AmpsInfo, sizeDp = 8)
+                                        AmpsLiveDot(color = if (isNegScale) AmpsDanger else if (ui.scaleConnected) AmpsSuccess else AmpsInfo, sizeDp = 8)
                                         Column {
                                             Text(
                                                 if (ui.scaleConnected) {
@@ -926,8 +945,15 @@ fun NativeProcurementScreen(
                                                 },
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = AmpsDairyGreen
+                                                color = if (isNegScale) Color(0xFFB91C1C) else AmpsDairyGreen
                                             )
+                                            if (ui.scaleConnected && ui.liveScaleRaw.isNotBlank()) {
+                                                Text(
+                                                    if (isNegScale) "RX: ${ui.liveScaleRaw} · Tap Tare (T) to zero" else "RX: ${ui.liveScaleRaw}",
+                                                    fontSize = 9.5.sp,
+                                                    color = if (isNegScale) Color(0xFF991B1B) else AmpsMuted
+                                                )
+                                            }
                                             if (ui.analyserConnected && ui.scaleConnected) {
                                                 Text("🧪 Analyser Live · Auto-fill active", fontSize = 9.5.sp, color = AmpsMuted)
                                             }

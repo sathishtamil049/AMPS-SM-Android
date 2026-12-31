@@ -84,6 +84,7 @@ data class NativeProcUiState(
     val analyserConnected: Boolean = false,
     val liveScaleLtr: Double? = null,
     val liveScaleDisplay: String = "",
+    val liveScaleRaw: String = "",
     val liveScaleStable: Boolean = true,
     val scaleFrameTick: Long = 0L,
     val scaleLiveAutoFill: Boolean = true,
@@ -892,25 +893,29 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
             val parsed = HardwarePresets.parseScaleLine(clean, api.getScaleDataType())
             if (parsed != null) {
                 val kgsFac = st.auth.kgsFactor.takeIf { it > 0 } ?: 1.030
-                val ltr = if (parsed.isKgs) parsed.value / kgsFac else parsed.value
+                val ltrRaw = if (parsed.isKgs) parsed.value / kgsFac else parsed.value
+                val ltr = if (kotlin.math.abs(ltrRaw) < 0.0005) 0.0 else ltrRaw
+                val kgsVal = if (kotlin.math.abs(ltr * kgsFac) < 0.0005) 0.0 else (ltr * kgsFac)
                 val ltrDisp = "%.3f".format(Locale.US, ltr)
-                val kgsDisp = "%.3f".format(Locale.US, ltr * kgsFac)
+                val kgsDisp = "%.3f".format(Locale.US, kgsVal)
                 val shouldFill = canAutoFillHw && st.scaleLiveAutoFill
+                val qtyChanged = shouldFill && (ltrDisp != st.qtyLtrInput)
                 _ui.value = st.copy(
                     scaleConnected = true,
                     scaleStatus = if (parsed.stable) "${ltrDisp} L (Live)" else "${ltrDisp} L (~)",
                     liveScaleLtr = ltr,
                     liveScaleDisplay = ltrDisp,
+                    liveScaleRaw = parsed.rawClean.take(36),
                     liveScaleStable = parsed.stable,
                     scaleFrameTick = System.currentTimeMillis(),
                     qtyLtrInput = if (shouldFill) ltrDisp else st.qtyLtrInput,
                     kgsInput = if (shouldFill) kgsDisp else st.kgsInput
                 )
-                if (shouldFill) {
+                if (qtyChanged || (shouldFill && ltr > 0.0 && st.computedAmount <= 0.0)) {
                     recomputeRate()
                 }
             } else {
-                _ui.value = st.copy(scaleStatus = clean.take(28))
+                _ui.value = st.copy(scaleConnected = true, scaleStatus = clean.take(28), liveScaleRaw = clean.take(36))
             }
         } else if (kind == "analyser") {
             _ui.value = st.copy(analyserConnected = true, analyserStatus = clean.take(28))
@@ -937,7 +942,8 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
                 scaleStatus = status,
                 scaleConnected = isConn,
                 liveScaleLtr = if (isConn) _ui.value.liveScaleLtr else null,
-                liveScaleDisplay = if (isConn) _ui.value.liveScaleDisplay else ""
+                liveScaleDisplay = if (isConn) _ui.value.liveScaleDisplay else "",
+                liveScaleRaw = if (isConn) _ui.value.liveScaleRaw else ""
             )
         } else if (kind == "analyser") {
             _ui.value = _ui.value.copy(
@@ -1183,6 +1189,10 @@ class NativeProcurementViewModel(app: Application) : AndroidViewModel(app) {
         val snf = normalizeFatSnf(st.snfInput)
         val lrV = st.lrInput.trim().toDoubleOrNull() ?: 0.0
         val waterV = st.waterInput.trim().toDoubleOrNull() ?: 0.0
+        if (qty < 0.0) {
+            notifyBanner("Scale reading is negative (${"%.3f".format(Locale.US, qty)} L). Tap Tare (T) or place milk can on scale.", isError = true)
+            return
+        }
         if (code.isBlank() || qty <= 0.0 || fat <= 0.0 || snf <= 0.0 || fat > 12.0 || snf > 12.0) {
             notifyBanner("Enter Member Code, Litres (>0), FAT & SNF (0.1–12.0; e.g. 45 → 4.5)", isError = true)
             return
