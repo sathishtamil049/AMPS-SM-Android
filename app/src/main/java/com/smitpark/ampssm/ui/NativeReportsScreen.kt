@@ -841,7 +841,7 @@ fun NativeReportsScreen(
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(value = shiftDate, onValueChange = { shiftDate = it }, label = { Text("Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1.2f))
+                            AmpsDatePickerField(value = shiftDate, onDateSelected = { shiftDate = it; loadShift() }, label = "Shift Date", modifier = Modifier.weight(1.2f))
                             Button(onClick = { loadShift() }, colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen), shape = RoundedCornerShape(12.dp), modifier = Modifier.height(50.dp)) {
                                 Text("Load", fontWeight = FontWeight.Bold)
                             }
@@ -944,8 +944,8 @@ fun NativeReportsScreen(
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(value = dateFrom, onValueChange = { dateFrom = it }, label = { Text("From Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = dateTo, onValueChange = { dateTo = it }, label = { Text("To Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
+                            AmpsDatePickerField(value = dateFrom, onDateSelected = { dateFrom = it }, label = "From Date", modifier = Modifier.weight(1f))
+                            AmpsDatePickerField(value = dateTo, onDateSelected = { dateTo = it }, label = "To Date", modifier = Modifier.weight(1f))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             listOf("BOTH", "AM", "PM").forEach { s -> FilterChip(selected = overallShift == s, onClick = { overallShift = s }, label = { Text(s, fontSize = 11.sp) }) }
@@ -1035,8 +1035,8 @@ fun NativeReportsScreen(
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(value = dateFrom, onValueChange = { dateFrom = it }, label = { Text("From Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = dateTo, onValueChange = { dateTo = it }, label = { Text("To Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
+                            AmpsDatePickerField(value = dateFrom, onDateSelected = { dateFrom = it }, label = "From Date", modifier = Modifier.weight(1f))
+                            AmpsDatePickerField(value = dateTo, onDateSelected = { dateTo = it }, label = "To Date", modifier = Modifier.weight(1f))
                         }
                         Text("Filter Mode:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsNavy)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -1125,8 +1125,8 @@ fun NativeReportsScreen(
                             OutlinedButton(onClick = { showPicker = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.height(50.dp)) { Text("Pick", fontWeight = FontWeight.Bold) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(value = dateFrom, onValueChange = { dateFrom = it }, label = { Text("From Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = dateTo, onValueChange = { dateTo = it }, label = { Text("To Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
+                            AmpsDatePickerField(value = dateFrom, onDateSelected = { dateFrom = it }, label = "From Date", modifier = Modifier.weight(1f))
+                            AmpsDatePickerField(value = dateTo, onDateSelected = { dateTo = it }, label = "To Date", modifier = Modifier.weight(1f))
                         }
                         Button(onClick = { loadProd() }, colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen), modifier = Modifier.fillMaxWidth()) { Text("Load Member Monthly Statement", fontWeight = FontWeight.Bold) }
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -1189,7 +1189,7 @@ fun NativeReportsScreen(
                     Column(modifier = Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Text("All Monthly Producer Bills (A4 PDF)", fontWeight = FontWeight.ExtraBold, color = AmpsDairyGreen, fontSize = 14.5.sp)
                         Text("Generates individual page-separated A4 monthly bills for every active producer with Avg FAT, Avg SNF, Avg Rate, separate Milk Value + Incentive, Advance & Cattle Feed deductions.", fontSize = 12.sp, color = AmpsMuted)
-                        OutlinedTextField(value = monthVal, onValueChange = { monthVal = it }, label = { Text("Billing Month (YYYY-MM)", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth())
+                        AmpsMonthPickerField(value = monthVal, onMonthSelected = { monthVal = it }, label = "Billing Month", modifier = Modifier.fillMaxWidth())
                         Button(
                             onClick = { onPrintPdf("all_monthly_bills", "All_Monthly_Bills_$monthVal", mapOf("month" to monthVal)) },
                             colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),
@@ -1215,17 +1215,17 @@ fun NativeReportsScreen(
                         }
                         if (anMode == "month") {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedTextField(value = anMonthA, onValueChange = { anMonthA = it }, label = { Text("Base (YYYY-MM)", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
-                                OutlinedTextField(value = anMonthB, onValueChange = { anMonthB = it }, label = { Text("Compare (YYYY-MM)", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                                AmpsMonthPickerField(value = anMonthA, onMonthSelected = { anMonthA = it }, label = "Base Month", modifier = Modifier.weight(1f))
+                                AmpsMonthPickerField(value = anMonthB, onMonthSelected = { anMonthB = it }, label = "Compare Month", modifier = Modifier.weight(1f))
                             }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedTextField(value = anAFrom, onValueChange = { anAFrom = it }, label = { Text("Period A From", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
-                                OutlinedTextField(value = anATo, onValueChange = { anATo = it }, label = { Text("Period A To", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                                AmpsDatePickerField(value = anAFrom, onDateSelected = { anAFrom = it }, label = "Period A From", modifier = Modifier.weight(1f))
+                                AmpsDatePickerField(value = anATo, onDateSelected = { anATo = it }, label = "Period A To", modifier = Modifier.weight(1f))
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedTextField(value = anBFrom, onValueChange = { anBFrom = it }, label = { Text("Period B From", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
-                                OutlinedTextField(value = anBTo, onValueChange = { anBTo = it }, label = { Text("Period B To", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                                AmpsDatePickerField(value = anBFrom, onDateSelected = { anBFrom = it }, label = "Period B From", modifier = Modifier.weight(1f))
+                                AmpsDatePickerField(value = anBTo, onDateSelected = { anBTo = it }, label = "Period B To", modifier = Modifier.weight(1f))
                             }
                         }
                         Button(onClick = { loadAnalytics(anMode, "") }, colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen), modifier = Modifier.fillMaxWidth()) {
@@ -1301,8 +1301,8 @@ fun NativeReportsScreen(
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(value = dateFrom, onValueChange = { dateFrom = it }, label = { Text("From Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = dateTo, onValueChange = { dateTo = it }, label = { Text("To Date", fontSize = 11.sp) }, singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f))
+                            AmpsDatePickerField(value = dateFrom, onDateSelected = { dateFrom = it }, label = "From Date", modifier = Modifier.weight(1f))
+                            AmpsDatePickerField(value = dateTo, onDateSelected = { dateTo = it }, label = "To Date", modifier = Modifier.weight(1f))
                         }
                         if (repTab in setOf("advance_individual", "payout_completed")) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

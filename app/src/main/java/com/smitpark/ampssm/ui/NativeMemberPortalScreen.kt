@@ -327,12 +327,12 @@ fun NativeMemberPortalScreen(
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(value = dateFrom, onValueChange = { dateFrom = it }, label = { Text("From", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = dateTo, onValueChange = { dateTo = it }, label = { Text("To", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                            AmpsDatePickerField(value = dateFrom, onDateSelected = { dateFrom = it }, label = "From Date", modifier = Modifier.weight(1f))
+                            AmpsDatePickerField(value = dateTo, onDateSelected = { dateTo = it }, label = "To Date", modifier = Modifier.weight(1f))
                             Button(onClick = { load() }, colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen), modifier = Modifier.height(50.dp)) { Text("Go", fontSize = 12.sp) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(value = monthInput, onValueChange = { monthInput = it }, label = { Text("Or Month (YYYY-MM)", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                            AmpsMonthPickerField(value = monthInput, onMonthSelected = { monthInput = it }, label = "Or Month", modifier = Modifier.weight(1f))
                             OutlinedButton(onClick = { load(mOverride = monthInput.trim()) }, modifier = Modifier.height(50.dp)) { Text("Load Month", fontSize = 11.sp) }
                         }
                     }

@@ -341,8 +341,8 @@ fun NativeDairyDispatchScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(value = repFrom, onValueChange = { repFrom = it }, label = { Text("From", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = repTo, onValueChange = { repTo = it }, label = { Text("To", fontSize = 10.5.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                        AmpsDatePickerField(value = repFrom, onDateSelected = { repFrom = it }, label = "From Date", modifier = Modifier.weight(1f))
+                        AmpsDatePickerField(value = repTo, onDateSelected = { repTo = it }, label = "To Date", modifier = Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         listOf("ALL", "AM", "PM").forEach { s -> FilterChip(selected = repShift == s, onClick = { repShift = s }, label = { Text(s, fontSize = 10.5.sp) }) }
@@ -409,7 +409,7 @@ fun NativeDairyDispatchScreen(
             AmpsDairyCard {
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = dispDate, onValueChange = { dispDate = it }, label = { Text("Date", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1.2f))
+                    AmpsDatePickerField(value = dispDate, onDateSelected = { dispDate = it }, label = "Dispatch Date", allowFuture = false, modifier = Modifier.weight(1.2f))
                     FilterChip(selected = shift == "AM", onClick = { shift = "AM" }, label = { Text("AM", fontSize = 11.sp) })
                     FilterChip(selected = shift == "PM", onClick = { shift = "PM" }, label = { Text("PM", fontSize = 11.sp) })
                 }
@@ -713,7 +713,7 @@ fun NativeProductSalesScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = saleDate, onValueChange = { saleDate = it }, label = { Text("Date", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1.2f))
+                    AmpsDatePickerField(value = saleDate, onDateSelected = { saleDate = it }, label = "Sale Date", allowFuture = false, modifier = Modifier.weight(1.2f))
                     FilterChip(selected = shift == "AM", onClick = { shift = "AM" }, label = { Text("AM", fontSize = 11.sp) })
                     FilterChip(selected = shift == "PM", onClick = { shift = "PM" }, label = { Text("PM", fontSize = 11.sp) })
                 }
@@ -932,8 +932,8 @@ fun NativeProductSalesReportScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = dateFrom, onValueChange = { dateFrom = it }, label = { Text("From", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = dateTo, onValueChange = { dateTo = it }, label = { Text("To", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                    AmpsDatePickerField(value = dateFrom, onDateSelected = { dateFrom = it }, label = "From Date", modifier = Modifier.weight(1f))
+                    AmpsDatePickerField(value = dateTo, onDateSelected = { dateTo = it }, label = "To Date", modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     listOf("ALL", "AM", "PM").forEach { s -> FilterChip(selected = shift == s, onClick = { shift = s }, label = { Text(s, fontSize = 10.5.sp) }) }
@@ -1241,8 +1241,8 @@ fun NativeProfitLossScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = dateFrom, onValueChange = { dateFrom = it }, label = { Text("From", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = dateTo, onValueChange = { dateTo = it }, label = { Text("To", fontSize = 11.sp) }, singleLine = true, modifier = Modifier.weight(1f))
+                    AmpsDatePickerField(value = dateFrom, onDateSelected = { dateFrom = it }, label = "From Date", modifier = Modifier.weight(1f))
+                    AmpsDatePickerField(value = dateTo, onDateSelected = { dateTo = it }, label = "To Date", modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("ALL", "AM", "PM").forEach { s -> FilterChip(selected = shift == s, onClick = { shift = s }, label = { Text(s, fontSize = 11.sp) }) }

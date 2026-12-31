@@ -3,6 +3,17 @@ package com.smitpark.ampssm.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.mutableStateMapOf
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.provider.ContactsContract
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -89,6 +100,69 @@ private fun bitmapToBase64Jpeg(bmp: Bitmap): String {
     return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
 }
 
+private data class PickedContactInfo(
+    val name: String,
+    val mobile: String,
+    val photoBmp: Bitmap?,
+    val photoB64: String
+)
+
+private fun normalizeContactPhone(raw: String): String {
+    val digits = raw.filter { it.isDigit() }
+    return when {
+        digits.length == 12 && digits.startsWith("91") -> digits.substring(2)
+        digits.length == 11 && digits.startsWith("0") -> digits.substring(1)
+        digits.length > 10 -> digits.takeLast(10)
+        else -> digits
+    }
+}
+
+private fun extractContactFromUri(ctx: Context, uri: Uri): PickedContactInfo? {
+    return try {
+        val proj = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.PHOTO_URI
+        )
+        ctx.contentResolver.query(uri, proj, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return null
+            val nameIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            val photoIdx = c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_URI)
+            val nm = if (nameIdx >= 0) (c.getString(nameIdx) ?: "").trim() else ""
+            val ph = if (numIdx >= 0) normalizeContactPhone(c.getString(numIdx) ?: "") else ""
+            val pUriStr = if (photoIdx >= 0) (c.getString(photoIdx) ?: "") else ""
+            var bmp: Bitmap? = null
+            var b64 = ""
+            if (pUriStr.isNotBlank()) {
+                try {
+                    bmp = ctx.contentResolver.openInputStream(Uri.parse(pUriStr))?.use { BitmapFactory.decodeStream(it) }
+                    if (bmp != null) b64 = bitmapToBase64Jpeg(bmp)
+                } catch (_: Exception) {}
+            }
+            PickedContactInfo(name = nm, mobile = ph, photoBmp = bmp, photoB64 = b64)
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun nextSuggestedMemCode(list: List<JSONObject>): String {
+    var maxNum = 0
+    for (m in list) {
+        val n = m.optString("mem_code").trim().toIntOrNull()
+        if (n != null && n > maxNum) maxNum = n
+    }
+    return if (maxNum > 0) (maxNum + 1).toString() else "1"
+}
+
+private fun memberCodeSortPair(code: String): Pair<Int, String> {
+    val t = code.trim()
+    val n = t.toIntOrNull()
+    return if (n != null) (n to t) else (Int.MAX_VALUE to t.lowercase(Locale.US))
+}
+
+
 @Composable
 private fun MemberAvatar(fullPhotoUrl: String, name: String, sizeDp: Int = 46) {
     var bmp by remember(fullPhotoUrl) { mutableStateOf(memberPhotoCache[fullPhotoUrl]) }
@@ -142,7 +216,10 @@ fun NativeMembersScreen(
     var search by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("All") }
     var roleFilter by remember { mutableStateOf("All") }
+    var sortMode by remember { mutableStateOf("code") } // "code" (1->End) | "name" (A->Z)
     var list by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    val listState = rememberLazyListState()
+    var activeScrubLabel by remember { mutableStateOf<String?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusMgr = LocalFocusManager.current
     fun hideKeypad() { keyboard?.hide(); focusMgr.clearFocus() }
@@ -155,6 +232,28 @@ fun NativeMembersScreen(
     var editTarget by remember { mutableStateOf<JSONObject?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<JSONObject?>(null) }
+
+    val quickContactLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val uri = res.data?.data
+            if (uri != null) {
+                val info = extractContactFromUri(ctx, uri)
+                if (info != null) {
+                    val prefill = JSONObject()
+                        .put("id", 0)
+                        .put("mem_code", nextSuggestedMemCode(list))
+                        .put("name", info.name)
+                        .put("mobile_no", info.mobile)
+                        .put("party_type", "Producer")
+                        .put("_prefill_photo_b64", info.photoB64)
+                    editTarget = prefill
+                    showForm = true
+                } else {
+                    popupMsg = PopupMessage("Contact Empty", "Could not read name/phone from the selected contact.", isError = true)
+                }
+            }
+        }
+    }
 
     fun seedFromRoomCache(): List<JSONObject> {
         return cachedMembers.map { m ->
@@ -221,7 +320,7 @@ fun NativeMembersScreen(
         }
     }
 
-    val filteredList = remember(search, statusFilter, roleFilter, list) {
+    val filteredList = remember(search, statusFilter, roleFilter, sortMode, list) {
         val byStatus = if (statusFilter == "All") list else list.filter {
             it.optString("status", "Active").equals(statusFilter, ignoreCase = true)
         }
@@ -229,7 +328,7 @@ fun NativeMembersScreen(
             it.optString("party_type", "Producer").ifBlank { "Producer" }.equals(roleFilter, ignoreCase = true)
         }
         val q = search.trim().lowercase(Locale.US)
-        if (q.isEmpty()) byRole
+        val matched = if (q.isEmpty()) byRole
         else byRole.filter { m ->
             val blob = listOf(
                 m.optString("mem_code"),
@@ -243,6 +342,54 @@ fun NativeMembersScreen(
                 m.optString("acc_no")
             ).joinToString(" ").lowercase(Locale.US)
             blob.contains(q)
+        }
+        if (sortMode == "name") {
+            matched.sortedWith(compareBy<JSONObject>({ it.optString("name").trim().lowercase(Locale.US) }, { memberCodeSortPair(it.optString("mem_code")).first }))
+        } else {
+            matched.sortedWith(compareBy<JSONObject>({ memberCodeSortPair(it.optString("mem_code")).first }, { memberCodeSortPair(it.optString("mem_code")).second }))
+        }
+    }
+
+    // Build dynamic fast-scroll index rail stops: A-Z (like Contacts) OR Mem Code 1 -> End
+    val indexStops = remember(filteredList, sortMode) {
+        if (filteredList.isEmpty()) emptyList<Triple<String, Int, Boolean>>()
+        else if (sortMode == "name") {
+            val firstIdxByLetter = mutableMapOf<String, Int>()
+            filteredList.forEachIndexed { idx, m ->
+                val ch = m.optString("name").trim().firstOrNull()?.uppercaseChar()
+                val key = if (ch != null && ch in 'A'..'Z') ch.toString() else "#"
+                if (!firstIdxByLetter.containsKey(key)) firstIdxByLetter[key] = idx + 1 // +1 for header card
+            }
+            val letters = ('A'..'Z').map { it.toString() } + "#"
+            var lastKnown = 1
+            letters.map { l ->
+                val exact = firstIdxByLetter[l]
+                if (exact != null) {
+                    lastKnown = exact
+                    Triple(l, exact, true)
+                } else {
+                    Triple(l, lastKnown, false)
+                }
+            }
+        } else {
+            val n = filteredList.size
+            val maxStops = 18
+            if (n <= maxStops) {
+                filteredList.mapIndexed { idx, m ->
+                    Triple(m.optString("mem_code").trim().take(4).ifBlank { "${idx + 1}" }, idx + 1, true)
+                }
+            } else {
+                val out = mutableListOf<Triple<String, Int, Boolean>>()
+                val seenLabels = mutableSetOf<String>()
+                for (s in 0 until maxStops) {
+                    val idx = ((s.toFloat() / (maxStops - 1).toFloat()) * (n - 1)).toInt().coerceIn(0, n - 1)
+                    val codeLbl = filteredList[idx].optString("mem_code").trim().take(4).ifBlank { "${idx + 1}" }
+                    if (seenLabels.add(codeLbl) || s == maxStops - 1) {
+                        out.add(Triple(codeLbl, idx + 1, true))
+                    }
+                }
+                out
+            }
         }
     }
     LaunchedEffect(Unit) { load() }
@@ -375,8 +522,10 @@ fun NativeMembersScreen(
         )
     }
 
+    Box(modifier = Modifier.fillMaxSize().background(AmpsBg)) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(AmpsBg).padding(horizontal = 10.dp, vertical = 8.dp),
+        state = listState,
+        modifier = Modifier.fillMaxSize().padding(start = 10.dp, end = if (indexStops.isNotEmpty()) 30.dp else 10.dp, top = 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
@@ -388,18 +537,44 @@ fun NativeMembersScreen(
                             Text("${filteredList.size} of ${list.size} producers", fontSize = 11.5.sp, color = AmpsMuted)
                         }
                         if (ui.auth.canAddRecord) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(
-                                    onClick = { editTarget = JSONObject().put("id", 0).put("party_type", "Buyer"); showForm = true },
-                                    shape = RoundedCornerShape(10.dp)
-                                ) { Text("+ Buyer", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsDairyGreen) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Button(
                                     onClick = { editTarget = null; showForm = true },
                                     colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGold, contentColor = AmpsInk),
                                     shape = RoundedCornerShape(10.dp)
-                                ) { Text("+ Member", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold) }
+                                ) { Text("+ Member", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold) }
                             }
                         }
+                    }
+                    if (ui.auth.canAddRecord) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    val pickInt = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                                    quickContactLauncher.launch(pickInt)
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("📇 + From Contacts", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsDairyGreen) }
+                            OutlinedButton(
+                                onClick = { editTarget = JSONObject().put("id", 0).put("party_type", "Buyer"); showForm = true },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(0.85f)
+                            ) { Text("+ Buyer", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsNavy) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Scroll:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmpsMuted)
+                        FilterChip(
+                            selected = sortMode == "code",
+                            onClick = { sortMode = "code"; scope.launch { listState.scrollToItem(0) } },
+                            label = { Text("Code 1→End", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                        )
+                        FilterChip(
+                            selected = sortMode == "name",
+                            onClick = { sortMode = "name"; scope.launch { listState.scrollToItem(0) } },
+                            label = { Text("Name A→Z", fontSize = 10.5.sp, fontWeight = FontWeight.Bold) }
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         listOf("All" to "All Roles", "Producer" to "Producers", "Buyer" to "Buyers/Dairy", "Customer" to "Sales").forEach { (k, lbl) ->
@@ -499,6 +674,76 @@ fun NativeMembersScreen(
         }
         item { Spacer(Modifier.height(10.dp)) }
     }
+
+    // Contacts-Style Fast Index Scrubber (A-Z OR Member Code 1 -> End)
+    if (indexStops.isNotEmpty()) {
+        var railHeightPx by remember { mutableIntStateOf(1) }
+        fun jumpByY(yPos: Float) {
+            val frac = (yPos / railHeightPx.coerceAtLeast(1).toFloat()).coerceIn(0f, 0.9999f)
+            val sIdx = (frac * indexStops.size).toInt().coerceIn(0, indexStops.lastIndex)
+            val stop = indexStops[sIdx]
+            activeScrubLabel = if (sortMode == "code") "#${stop.first}" else stop.first
+            scope.launch { listState.scrollToItem(stop.second.coerceAtLeast(0)) }
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 2.dp, top = 16.dp, bottom = 16.dp)
+                .width(24.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.88f))
+                .onSizeChanged { railHeightPx = it.height.coerceAtLeast(1) }
+                .pointerInput(indexStops, sortMode) {
+                    detectTapGestures(
+                        onPress = { offset ->
+                            jumpByY(offset.y)
+                            tryAwaitRelease()
+                            activeScrubLabel = null
+                        }
+                    )
+                }
+                .pointerInput(indexStops, sortMode) {
+                    detectVerticalDragGestures(
+                        onDragStart = { offset -> jumpByY(offset.y) },
+                        onVerticalDrag = { change, _ ->
+                            change.consume()
+                            jumpByY(change.position.y)
+                        },
+                        onDragEnd = { activeScrubLabel = null },
+                        onDragCancel = { activeScrubLabel = null }
+                    )
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly
+        ) {
+            indexStops.forEach { (lbl, _, hasItems) ->
+                Text(
+                    text = lbl,
+                    fontSize = if (sortMode == "name") 8.5.sp else 8.sp,
+                    fontWeight = if (hasItems) FontWeight.ExtraBold else FontWeight.Normal,
+                    color = if (hasItems) AmpsDairyGreen else Color(0xFFB0BEC5),
+                    maxLines = 1
+                )
+            }
+        }
+
+        activeScrubLabel?.let { bubble ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 38.dp)
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(AmpsDairyGreen.copy(alpha = 0.94f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(bubble, color = Color.White, fontWeight = FontWeight.Black, fontSize = if (bubble.length > 3) 14.sp else 20.sp, maxLines = 1)
+            }
+        }
+    }
+    }
 }
 
 @Composable
@@ -563,8 +808,35 @@ private fun MemberFullFormDialog(
     var shareCap by remember { mutableStateOf("%.2f".format(Locale.US, initial?.optDouble("share_capital", 0.0) ?: 0.0)) }
     var openBal by remember { mutableStateOf("%.2f".format(Locale.US, initial?.optDouble("opening_balance", 0.0) ?: 0.0)) }
 
-    var pickedBmp by remember { mutableStateOf<Bitmap?>(null) }
-    var pickedB64 by remember { mutableStateOf("") }
+    val initPrefillB64 = initial?.optString("_prefill_photo_b64") ?: ""
+    var pickedBmp by remember {
+        mutableStateOf<Bitmap?>(
+            if (initPrefillB64.isNotBlank()) {
+                try {
+                    val bytes = Base64.decode(initPrefillB64, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                } catch (_: Exception) { null }
+            } else null
+        )
+    }
+    var pickedB64 by remember { mutableStateOf(initPrefillB64) }
+
+    val dialogContactLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val uri = res.data?.data
+            if (uri != null) {
+                val info = extractContactFromUri(ctx, uri)
+                if (info != null) {
+                    if (info.name.isNotBlank()) name = info.name
+                    if (info.mobile.isNotBlank()) mobileNo = info.mobile
+                    if (info.photoBmp != null && info.photoB64.isNotBlank()) {
+                        pickedBmp = info.photoBmp
+                        pickedB64 = info.photoB64
+                    }
+                }
+            }
+        }
+    }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
         if (bmp != null) {
@@ -610,10 +882,19 @@ private fun MemberFullFormDialog(
                 }
 
                 HorizontalDivider(color = AmpsBorder)
-                Text("1. Identity Details", fontWeight = FontWeight.Bold, color = AmpsTeal, fontSize = 12.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = memCode, onValueChange = { memCode = it }, label = { Text("Code *") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.weight(0.4f))
-                    OutlinedTextField(value = regDate, onValueChange = { regDate = it }, label = { Text("Reg Date") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.weight(0.6f))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("1. Identity Details", fontWeight = FontWeight.Bold, color = AmpsTeal, fontSize = 12.sp)
+                    OutlinedButton(
+                        onClick = {
+                            val pickInt = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+                            dialogContactLauncher.launch(pickInt)
+                        },
+                        shape = RoundedCornerShape(9.dp)
+                    ) { Text("📇 Fill from Contacts", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = AmpsDairyGreen) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(value = memCode, onValueChange = { memCode = it }, label = { Text("Code *") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.weight(0.42f))
+                    AmpsDatePickerField(value = regDate, onDateSelected = { regDate = it }, label = "Reg Date", allowFuture = false, modifier = Modifier.weight(0.58f))
                 }
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name *") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = fatherName, onValueChange = { fatherName = it }, label = { Text("Father / Spouse Name") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next), modifier = Modifier.fillMaxWidth())

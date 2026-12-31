@@ -19,6 +19,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +57,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -636,5 +638,185 @@ fun AmpsPrimaryButton(
         modifier = modifier.height(48.dp)
     ) {
         Text(text, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+    }
+}
+
+/**
+ * Compact clickable Date Picker field that opens Material3 AmpsDatePickerModal on tap.
+ * Never opens the soft keyboard and never blanks out the date from stray text edits.
+ */
+@Composable
+fun AmpsDatePickerField(
+    value: String,
+    onDateSelected: (String) -> Unit,
+    label: String = "Date",
+    allowFuture: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    var showCal by remember { mutableStateOf(false) }
+    val displayTxt = if (value.isBlank()) "Select Date" else formatIsoToDisplay(value)
+
+    if (showCal) {
+        AmpsDatePickerModal(
+            initialIsoDate = value.ifBlank { todayIsoDate() },
+            allowFuture = allowFuture,
+            onDateSelected = { onDateSelected(it) },
+            onDismiss = { showCal = false }
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White)
+            .border(1.dp, Color(0xFF94A3B8), RoundedCornerShape(12.dp))
+            .clickable { showCal = true }
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = AmpsMuted, maxLines = 1)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    displayTxt,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (value.isBlank()) AmpsMuted else AmpsInk,
+                    maxLines = 1
+                )
+                Text("📅", fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+/**
+ * Compact clickable Month Picker field (YYYY-MM) with Year stepper + Jan..Dec grid dialog.
+ */
+@Composable
+fun AmpsMonthPickerField(
+    value: String,
+    onMonthSelected: (String) -> Unit,
+    label: String = "Month",
+    modifier: Modifier = Modifier
+) {
+    var showDlg by remember { mutableStateOf(false) }
+    val monthNames = remember { listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec") }
+    val curYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
+    val parsedPair = remember(value, curYear) {
+        val parts = value.trim().split("-")
+        val y = parts.getOrNull(0)?.toIntOrNull() ?: curYear
+        val m = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 12) ?: (Calendar.getInstance().get(Calendar.MONTH) + 1)
+        y to m
+    }
+    val displayTxt = if (value.trim().length >= 7 && value.contains("-")) {
+        "${monthNames[(parsedPair.second - 1).coerceIn(0, 11)]} ${parsedPair.first}"
+    } else {
+        "Select Month"
+    }
+
+    if (showDlg) {
+        var selYear by remember(showDlg) { mutableIntStateOf(parsedPair.first) }
+        var selMonth by remember(showDlg) { mutableIntStateOf(parsedPair.second) }
+        AlertDialog(
+            onDismissRequest = { showDlg = false },
+            containerColor = Color.White,
+            title = { Text("Select $label", fontWeight = FontWeight.ExtraBold, color = AmpsDairyGreen, fontSize = 15.5.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(onClick = { selYear -= 1 }, shape = RoundedCornerShape(10.dp)) {
+                            Text("◀", fontWeight = FontWeight.Bold, color = AmpsDairyGreen)
+                        }
+                        Text("$selYear", fontSize = 18.sp, fontWeight = FontWeight.Black, color = AmpsInk)
+                        OutlinedButton(onClick = { selYear += 1 }, shape = RoundedCornerShape(10.dp)) {
+                            Text("▶", fontWeight = FontWeight.Bold, color = AmpsDairyGreen)
+                        }
+                    }
+                    for (rowIdx in 0 until 4) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            for (colIdx in 0 until 3) {
+                                val mNum = rowIdx * 3 + colIdx + 1
+                                val isSel = (mNum == selMonth)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (isSel) AmpsDairyGreen else AmpsSurfaceAlt)
+                                        .clickable {
+                                            selMonth = mNum
+                                            onMonthSelected("%04d-%02d".format(Locale.US, selYear, mNum))
+                                            showDlg = false
+                                        }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        monthNames[mNum - 1],
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSel) Color.White else AmpsDairyGreenDark
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AmpsDairyGreen),
+                    onClick = {
+                        onMonthSelected("%04d-%02d".format(Locale.US, selYear, selMonth))
+                        showDlg = false
+                    }
+                ) { Text("Select", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDlg = false }) { Text("Cancel", color = AmpsNavy) }
+            }
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .height(52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White)
+            .border(1.dp, Color(0xFF94A3B8), RoundedCornerShape(12.dp))
+            .clickable { showDlg = true }
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().align(Alignment.CenterStart),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = AmpsMuted, maxLines = 1)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    displayTxt,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (value.isBlank()) AmpsMuted else AmpsInk,
+                    maxLines = 1
+                )
+                Text("🗓️", fontSize = 13.sp)
+            }
+        }
     }
 }
